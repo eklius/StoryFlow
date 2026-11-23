@@ -1,6 +1,6 @@
 # GIT 推送文档（GitHub 单远端）
 
-> 项目：**BookFlow**（长篇口播 → 分镜 → 出图 → 剪映草稿的自动流水线）
+> 项目：**StoryFlow**（长篇口播 → 分镜 → 出图 → 剪映草稿的自动流水线）
 > 本文只保留本工程的推送命令与坑。
 
 ## 本目录内容
@@ -34,7 +34,7 @@ py git/push.py --force-with-lease=<远端hash>   # 远端分叉时带保护强�
 1. 环境变量 `SILVER_GH_TOKEN`
 2. `git/token.txt` 第一行非注释内容
 
-`push.py` 里的 `OWNER` / `REPO` 是常量（`eklius` / `bookflow`），换仓库改这两行。
+`push.py` 里的 `OWNER` / `REPO` 是常量（`eklius` / `storyflow`），换仓库改这两行。
 
 > **为什么不写死在 push.py 里**：token 明文写进 `push.py` 并提交
 > （私库，风险可控但仍是坏习惯——历史一旦带上就删不掉）。本工程改成外部文件，
@@ -47,10 +47,10 @@ tokens → 勾 `repo` 权限。
 
 ```bash
 export PATH="/c/Program Files/Git/cmd:/c/Program Files/Git/mingw64/bin:/usr/bin:/bin:$PATH"
-cd /d/mywork/bookflow
+cd /d/mywork/storyflow
 
 TOK="$(grep -v '^#' git/token.txt | head -1)"
-URL="https://eklius:$TOK@github.com/eklius/bookflow.git"
+URL="https://eklius:$TOK@github.com/eklius/storyflow.git"
 PROXY="http://127.0.0.1:7897"
 G() { git -c credential.helper= -c http.proxy=$PROXY "$@"; }
 

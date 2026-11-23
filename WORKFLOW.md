@@ -1,4 +1,4 @@
-# BookFlow 数据契约
+# StoryFlow 数据契约
 
 这份文件只讲**产物长什么样**：工程目录里每个文件是什么、`state.json` 与 `edit_plan.json` 的字段、草稿轨道的口径。怎么跑见 `README.md`，排障见 skill。
 
@@ -62,7 +62,7 @@ user_config.json  剧级配置（新建时整份复制 config/def_config.json）
 
 ## edit_plan.json
 
-顶层字段（`version` 固定 `silver-radio-4`）：
+顶层字段（`version` 是**数据格式标签**，固定 `silver-radio-4`，与项目名无关，别改）：
 
 | 字段 | 内容 |
 |---|---|

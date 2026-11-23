@@ -1,4 +1,4 @@
-"""BookFlow 推送助手 —— 只推 GitHub（单远端）。
+"""StoryFlow 推送助手 —— 只推 GitHub（单远端）。
 
 1. **单远端**：只上 GitHub，没有交互菜单，命令退化成「直接跑 = 推送 + 验证」。
 2. **token 不入库**：从环境变量 ``SILVER_GH_TOKEN`` 或同目录 ``token.txt`` 读，
@@ -32,7 +32,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent      # 本文件在 <root>/git/push.py
 OWNER = "eklius"
-REPO = "bookflow"
+REPO = "storyflow"
 BRANCH = "master"
 LABEL = "GitHub"
 

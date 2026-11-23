@@ -1,11 +1,11 @@
-# BookFlow
+# StoryFlow
 
 把一篇中文成稿做成剪映草稿的流水线：**配音 → 分镜 → 2K 胶片图 → 运镜/转场/音效决策 → 草稿 → 标题与缩略图**。
 
 流水线从「手上已有成稿」开始。选题和写稿在外部完成（对标参考 / 拆书 / oh story 等），不属于本项目。
 
 ```
-bookflow\
+storyflow\
 ├── app\          程序：silver_radio\ config\ prompts\ assets\ tools\ run.bat pyproject.toml
 ├── workspace\    数据：每部剧一个工程目录（不入库）
 └── input\        成稿（<剧>.txt；也可 init 时 --source 指别处）
@@ -31,8 +31,8 @@ bookflow\
 ## 装一台新机器
 
 ```bash
-git clone https://github.com/eklius/bookflow.git
-cd bookflow/app
+git clone https://github.com/eklius/storyflow.git
+cd storyflow/app
 py -m pip install -e ".[image,draft,zh]"      # 只要 CLI 就装 `-e .`
 ```
 
@@ -42,7 +42,7 @@ py -m pip install -e ".[image,draft,zh]"      # 只要 CLI 就装 `-e .`
    `py -c "from silver_radio.jianying_draft import detect_draft_root; print(detect_draft_root())"`。
    `jianying.exporter_py` 指到装了 `pyJianYingDraft` 的 python。
 3. **本地服务**（按需）：IndexTTS `127.0.0.1:8081`（S2 克隆配音）、FunASR `127.0.0.1:7860`（对轴 + 漏读质检）。
-4. **自检**：`py "%USERPROFILE%/.workbuddy/skills/bookflow/scripts/preflight.py"`，一次列出缺什么、怎么补。
+4. **自检**：`py "%USERPROFILE%/.workbuddy/skills/storyflow/scripts/preflight.py"`，一次列出缺什么、怎么补。
 
 ## 跑一部剧
 
@@ -117,4 +117,4 @@ run.bat check  <剧> shots raw/02_shots.json
 
 - `README.md`（本文）：是什么、怎么跑。
 - `WORKFLOW.md`：数据契约——工程目录、state、edit_plan 的字段与口径。
-- skill `~/.workbuddy/skills/bookflow/`：操作手册与排障（`stages.md` / `recover.md` / `pitfalls.md`，外加 `scripts/preflight.py`）。
+- skill `~/.workbuddy/skills/storyflow/`：操作手册与排障（`stages.md` / `recover.md` / `pitfalls.md`，外加 `scripts/preflight.py`）。

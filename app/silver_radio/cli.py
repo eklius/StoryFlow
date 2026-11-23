@@ -141,7 +141,7 @@ def _common(parser: argparse.ArgumentParser, *, with_name: bool = True) -> None:
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="silver_radio",
-        description="BookFlow：成稿 → 电台文稿 → 配音 → 分镜 → N 张 2K 胶片图 → 剪映草稿",
+        description="StoryFlow：成稿 → 电台文稿 → 配音 → 分镜 → N 张 2K 胶片图 → 剪映草稿",
     )
     sub = ap.add_subparsers(dest="cmd", required=True)
 

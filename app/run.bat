@@ -1,5 +1,5 @@
 @echo off
-REM Silver Radio Studio - pass all arguments to the CLI.
+REM StoryFlow - pass all arguments to the CLI.
 REM Usage: run.bat status demo
 REM        run.bat all demo --dry-run
 setlocal
