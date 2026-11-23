@@ -16,8 +16,6 @@ agent 读它、按里面的结构产出结果写进 `raw/0X.*`，再由 `check` 
 """
 from __future__ import annotations
 
-from pathlib import Path
-
 # 阶段 → 文件名。路径固定，不弹文件框
 PROMPT_NAME = {"polish": "01_polish.md", "shots": "02_shots.md",
                "annotate": "03_annotate.md", "packaging": "04_packaging.md"}

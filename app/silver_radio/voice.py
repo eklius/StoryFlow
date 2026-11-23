@@ -30,7 +30,6 @@ import json
 import math
 import shutil
 import subprocess
-import sys
 import time
 import urllib.request
 import wave
@@ -44,7 +43,7 @@ except ImportError:         # pragma: no cover
 
 from . import voice_cues
 from . import voices
-from .config import ROOT, load_raw
+from .config import load_raw
 from .project import Project
 
 
