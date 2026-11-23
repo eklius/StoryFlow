@@ -1,0 +1,45 @@
+# ===== 密钥与本机私有文件（绝不入库）=====
+# 2026-11-23 起代码与资源在 app/，数据（workspace/、input/）在仓库根：
+# app/config/def_config.json 里的 image.api_key 留空，本机用 app/config/set_keys.bat
+# 注入环境变量 SILVER_IMAGE_API_KEY（app/run.bat 会自动 call 它）。这个 bat 不入库。
+app/config/set_keys.bat
+# 历史遗留层（2026-11-16 已删除，留着兼容旧克隆）
+app/config/user_config.json
+
+# ===== 运行产物（剧工程：配音、图片、草稿，体积大且可再生）=====
+workspace/*
+!workspace/.gitkeep
+# input/ 下的原始文稿要入库（新机器克隆后能直接重跑），只忽略媒体
+input/*.wav
+input/*.mp3
+input/*.png
+input/*.jpg
+output/
+*.mp4
+# 例外：空气层浮尘素材是 S6 必须的（318KB），要入库
+!app/assets/particles/*.mp4
+*.ass
+
+# ===== Build / cache =====
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# ===== 本地草稿 / 备份区（2026-11-16 清理过一次，以后别再进来）=====
+_backup/
+.bak-*
+*.bak
+*.log
+# 推送助手的个人令牌
+git/token.txt
+
+# ===== WorkBuddy 项目数据（记忆/缓存，不跟踪）=====
+.workbuddy/
+
+# ===== OS / editor =====
+.DS_Store
+Thumbs.db
+desktop.ini

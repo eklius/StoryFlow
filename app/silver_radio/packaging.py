@@ -1,0 +1,1026 @@
+"""包装（YouTube 标题 + 缩略图）：文稿 → 5 条标题 + 封面文案 + 出图 Prompt，再把图出出来。
+
+**为什么不编进 S1–S6**：S1→S6 是一条严格的串行数据链（每步的输入就是上一步的产物），
+而包装只旁挂在 `script.txt` 上——跟配音、分镜、出图、出片全都零耦合。改配音、重分镜、
+重出图都不需要重做包装；反过来改了文稿就必须重做。所以它不占 S 编号，也不进主链顺序。
+塞进 S3 分镜更不行：`02_shots.md` 已经是「总导演」模板，一次要出 N 镜 × 6 个字段，
+再塞宣发内容会把模型注意力摊薄，也会让「导演」和「包装」两种角色打架。
+
+**两处程序保证（本模块存在的理由）**：
+
+1. **缩略图版式由程序拼，不由模型自由发挥**（2026-11-18 改）。LLM 只给三行正体字
+   （`cover.top/mid/main`）和一句英文场景（`cover.scene`），`_POSTER_TEMPLATE` 把它们
+   塞进固定骨架：左半 50% 场景、右半 50% 深黑排版区三行字、底行金色书法体大标题。
+   以前让 LLM 整段写英文提示词，它时常忘掉「右半留给字」或把三行排成一段，图上就糊字。
+   三行字或 scene 缺一项直接拒绝落盘——图上少一行，整个版式就塌了。
+2. 所有标题与封面文案一律过 `zhconv.convert()` 转台湾正体。繁体是**程序保证**的，
+   不靠提示词里写「请用繁体」然后指望模型听话。
+
+**默认走「三态落盘」**：本模块只拼 Prompt、校验、落盘；模型那一趟由 agent 跑。
+出图才花钱，所以单独一步（`generate_cover`），不在落盘时自动触发。
+"""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+from datetime import datetime
+from pathlib import Path
+
+from . import llmstage, zhconv
+from .config import PROMPTS_DIR, load_raw
+from .net import ensure_png, image_generation
+from .project import Project, write_if_changed
+
+_CJK = re.compile(r"[\u4e00-\u9fff]")
+_FENCE = re.compile(r"^```(?:json|JSON|markdown)?\s*|\s*```$", re.M)
+#: 提示词里的「不要文字」否定词。poster 模式必须拆掉它，否则刚写的标题会被一起去掉。
+_NO_TEXT = re.compile(
+    r"(?i)\bno\s+(?:text|letters?|words?|chinese\s+characters?|characters?|"
+    r"signage|numbers?|typography|caption)\b")
+_NO_TEXT_GUARD = (", absolutely no text, no letters, no words, no Chinese characters, "
+                  "no signage, no numbers anywhere in the image")
+
+_COVER_FILE = {"poster": "cover.png", "scene": "cover_scene.png"}
+
+#: 缩略图版式：**固定骨架，只有 4 个洞**（一句英文场景 + 三行正体中文）。
+#:
+#: 为什么不让 LLM 直接写整段英文提示词：实测它会自由发挥——有时忘掉右半留给字、
+#: 有时把三行排成一段、有时把繁体字又写成简体，图上的字就糊了/错了。版式（左右
+#: 50/50、顶两行白字 + 底行金字、黑描边）是设计要求，不该每次交给模型重新决定。
+#: 所以分工是：**LLM 只出「三行字 + 一句英文场景」，编排由这里拼。**
+#: 要改版式（换配色、换行数、换位置）只改这一段；`set_cover_text` 改字后也走它重拼。
+#: 海报基调（首句）。2026-11-23 改成可配：原来是硬编码的 horror（恐怖片），
+#: 对《山村诡事》《尸女》这类灵异故事合适，但《十年账》这种写实家庭伦理片会被
+#: 画成鬼气森森，与内容不符。默认保留 horror（老剧行为不变），剧本要换基调就
+#: 在 `packaging.cover_prefix` 里覆盖一句英文。
+DEFAULT_POSTER_PREFIX = ("A chilling, award-winning cinematic 1980s Chinese horror "
+                         "documentary movie poster, 16:9 widescreen composition.")
+
+_POSTER_TEMPLATE = """{prefix}
+COMPOSITION & VISUAL (LEFT 50%):
+{scene} Kodak Gold 200 35mm film aesthetics, soft analog film grain, natural chiaroscuro lighting, deep shadows, cinematic depth of field, photorealistic 2K resolution.
+TYPOGRAPHY & TEXT LAYOUT (RIGHT 50%):
+The right half of the poster is a dedicated, clean, deep black shadow background featuring a high-impact, professional graphic design typography layout. The traditional Chinese text is rendered in three distinct, sharp, perfectly legible horizontal lines:
+- Top Line: "{top}" (in large, bold, stark white traditional Chinese characters with a sharp black outline)
+- Middle Line: "{mid}" (in large, bold, stark white traditional Chinese characters with a sharp black outline)
+- Bottom Main Title: "{main}" (in massive, extra-large, prominent golden-yellow traditional Chinese calligraphy with heavy black outlines and high readability).
+All Chinese characters must be rendered clearly, with correct traditional strokes, sharp edges, and zero distortion, looking like an authentic theatrical release poster."""
+
+#: 三行字的长度软区间：太短撑不满右半、太长在 2560 宽的图上会糊成一团。只提醒不拦。
+_LINE_MIN, _LINE_MAX = 4, 16
+
+#: 一键生成的成品：`workspace/<剧>/content/` 里**只放这两个文件**，发布时就用它俩。
+#: 中文文件名是故意的——这两个是给人看的、要拖到资源管理器里复制的，不是给代码读的。
+CONTENT_TEXT = "发布文案.txt"
+CONTENT_IMAGE = "缩略图.png"
+
+
+# ---------------------------------------------------------------- 小工具
+
+def _pkg_cfg(project: Project) -> dict:
+    return (load_raw(project.name).get("packaging") or {})
+
+
+def _int(cfg: dict, key: str, default: int) -> int:
+    try:
+        return int(cfg.get(key, default))
+    except (TypeError, ValueError):
+        return default
+
+
+def _squeeze(text: str) -> str:
+    """比对用：去掉空白和换行，让「新 墳 夜 半」也算包含了「新墳夜半」。"""
+    return re.sub(r"[\s\u3000]+", "", text or "")
+
+
+def _to_trad(text: str, variant: str) -> str:
+    """转正体；没装 opencc 时原样返回（不因为缺包就崩掉整条流水线）。"""
+    if not text:
+        return text
+    try:
+        return zhconv.convert(text, variant)
+    except (zhconv.ZhConvUnavailable, ValueError):
+        return text
+
+
+def _to_hans(text: str) -> str:
+    """正体 → 简体，只给「提示词里写的是简体、我们要的是繁体」这种修补用。
+
+    走 opencc 的 tw2s（`zhconv.convert` 只有 s2t 一个方向，别为这点事改那个模块）；
+    没装 opencc 就返回空串，让调用方跳过这条修补路径。
+    """
+    if not text:
+        return ""
+    try:
+        import opencc
+        return opencc.OpenCC("tw2s").convert(text)
+    except Exception:  # noqa: BLE001 - 缺包/配置名不支持都不该让落盘失败
+        return ""
+
+
+def _read_json(path: Path) -> dict:
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _mark(project: Project, **info) -> None:
+    """合并式写 state：`Project.mark` 会整段替换，这里先取旧的再并。"""
+    old = (project.state().get("packaging") or {}).copy()
+    old.update(info)
+    project.mark("packaging", **old)
+
+
+def _past_titles(project: Project, limit: int = 40) -> list[str]:
+    """扫同工作区其它剧「已选中」的标题，喂给 LLM 做批量去重。
+
+    只取 `picked` 那条——那是真的传上 YouTube 的标题。五条全喂会把候选也当成
+    「用过的」，反而限制模型发挥。
+    """
+    out: list[str] = []
+    root = project.root.parent
+    if not root.is_dir():
+        return out
+    for d in sorted(root.iterdir()):
+        if not d.is_dir() or d.name == project.name or d.name.startswith(("_", ".")):
+            continue
+        data = _read_json(d / "packaging.json")
+        titles = data.get("titles") or []
+        if not isinstance(titles, list) or not titles:
+            continue
+        idx = data.get("picked", 0)
+        if not isinstance(idx, int) or not (0 <= idx < len(titles)):
+            idx = 0
+        item = titles[idx]
+        text = str((item or {}).get("text") if isinstance(item, dict) else item or "").strip()
+        if text:
+            out.append(f"《{d.name}》{text}")
+    return out[:limit]
+
+
+# ---------------------------------------------------------------- 章节时间轴
+#
+# 秒数**一律从 voice.srt 的 cue 上取**，绝不让模型写时间码——它写出来的 00:15
+# 是编的，算不准，YouTube 章节会跳到半句话中间。模型只负责两件事：这一章叫什么、
+# 从文稿的哪句话开始（anchor 逐字抄原文）。锚点 → 中文字符位置 → 那条 cue 的
+# start_s，是一条纯程序的换算链，可复现。
+
+_DESC_HEADER = "🕰️ 本期章節時間軸（Chapters）："
+_DESC_PENDING = "[此處填秒數]"
+
+
+def _timecode(sec: float) -> str:
+    """秒 → YouTube 章節時間戳。不足 1 小时用 MM:SS（YouTube 两种都收）。"""
+    total = max(0, int(sec))
+    h, m, s = total // 3600, total % 3600 // 60, total % 60
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m:02d}:{s:02d}"
+
+
+def _cue_table(project: Project) -> tuple[list[dict], str]:
+    """读 voice.srt 并与 script.txt 对齐 → (cues, 说明)。
+
+    返回空列表 = 现在算不出秒数，说明里写清为什么（原样显示给调用方）。
+    包装比 S2 早跑是正常用法，所以这不算错，只是「还没到能算的时候」。
+    """
+    from . import srt as srt_mod
+
+    if not project.voice_srt.is_file():
+        return [], ("还没有 voice.srt（S2 配音尚未跑）：章节秒数先留空，"
+                    "S2 之后重新「一键生成」就会自动补上")
+    try:
+        cues = srt_mod.parse_srt(project.voice_srt)
+        srt_mod.align_to_script(cues, project.script.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as exc:
+        return [], f"voice.srt 用不了（{exc}）：章节秒数先留空，修好字幕再「一键生成」一次"
+    return cues, ""
+
+
+def _find_anchor(anchor: str, script: str, cues: list[dict]) -> tuple[float, int] | None:
+    """把「文稿里某句话的开头」定位成 (起始秒, 中文字符下标)。
+
+    `align_to_script` 已经给每条 cue 标了 zh_start/zh_end，所以只要数出锚点在
+    文稿中文字符串里的下标，就能落到那条 cue 上、取它真实的 start_s。
+    锚点被模型改动过（少字、换词）时按前缀由长到短退让匹配，最短 4 字——
+    再短就容易撞到别处的同名句子了。
+    """
+    want = "".join(_CJK.findall(anchor or ""))
+    if len(want) < 4:
+        return None
+    whole = "".join(_CJK.findall(script))
+    pos = -1
+    for n in (len(want), 12, 10, 8, 6, 4):
+        if n > len(want):
+            continue
+        pos = whole.find(want[:n])
+        if pos >= 0:
+            break
+    if pos < 0:
+        return None
+    for c in cues:
+        if c["zh_start"] <= pos < c["zh_end"]:
+            return c["start_s"], pos
+    return None
+
+
+def _clean_chapters(raw_chapters, cfg: dict, issues: list[str]) -> list[dict]:
+    """把模型给的 chapters 洗成 {title, anchor, start_s, timecode}，不查时间。"""
+    variant = str(cfg.get("text_variant") or zhconv.VARIANT_TW)
+    if not isinstance(raw_chapters, list):
+        return []
+    out: list[dict] = []
+    for i, item in enumerate(raw_chapters or [], start=1):
+        if isinstance(item, str):
+            item = {"title": item}
+        if not isinstance(item, dict):
+            continue
+        raw_title = str(item.get("title") or "").strip()
+        title = _to_trad(raw_title, variant)
+        anchor = str(item.get("anchor") or "").strip()
+        if not title:
+            continue
+        if len(title) > 14:
+            issues.append(f"章节 {i} 名 {len(title)} 字偏长（建议 2–10 字）：{title}")
+        out.append({"title": title, "anchor": anchor,
+                    "start_s": None, "timecode": ""})
+    return out
+
+
+def _resolve_times(project: Project, chapters: list[dict], cfg: dict,
+                   issues: list[str]) -> str:
+    """就地把每个章节换成真实秒数，返回一句说明（空串=算好了）。"""
+    if not chapters:
+        return ""
+    cues, why = _cue_table(project)
+    if not cues:
+        return why
+    script = project.script.read_text(encoding="utf-8-sig")
+
+    hits: list[tuple[int, dict]] = []
+    for i, ch in enumerate(chapters, start=1):
+        hit = _find_anchor(ch["anchor"], script, cues)
+        if hit is None:
+            issues.append(f"章节 {i}「{ch['title']}」的 anchor 在文稿里找不到"
+                          f"（anchor={ch['anchor']!r}）：秒数留空，改 anchor 为原文一句话开头再对齐")
+            continue
+        ch["start_s"] = round(hit[0], 3)
+        hits.append((hit[1], ch))
+
+    # 模型给的顺序不一定是文稿顺序：按中文字符位置重排，别让时间轴倒着走
+    if hits:
+        ranked = iter(ch for _, ch in sorted(hits, key=lambda x: x[0]))
+        # 直接比位置序列，别拿 id() 比对象（hits 里装的是元组，比出来永远不等）
+        if [p for p, _ in hits] != sorted(p for p, _ in hits):
+            issues.append("ℹ 章节顺序与文稿顺序不一致，已按文稿顺序重排")
+        # 定位到的按文稿顺序回填，没定位到的留在原位——不能让它们全被挤到末尾，
+        # 那样时间轴看着像「最后一章在最前面」。
+        chapters[:] = [next(ranked) if ch["start_s"] is not None else ch
+                       for ch in chapters]
+
+    # YouTube 硬规则：第一个章节必须在 00:00。首章按定义就是「定场引言」，
+    # 所以这里无条件钉死，不因为锚点没匹配上就留个空秒数。
+    if chapters:
+        head = chapters[0]
+        if head["start_s"] is None:
+            head["start_s"] = 0.0
+            issues.append(f"ℹ 首章「{head['title']}」的 anchor 没定位到，"
+                          "按 YouTube 规则直接记 00:00（它就是文稿开头）")
+        elif head["start_s"] > 0.5:
+            issues.append(f"ℹ 首章「{head['title']}」原锚点 {head['start_s']:.1f}s，"
+                          "已按 YouTube 规则强制到 00:00")
+            head["start_s"] = 0.0
+
+    gap_min = _int(cfg, "chapter_gap_min_s", 10)
+    prev = None
+    for i, ch in enumerate(chapters, start=1):
+        if ch["start_s"] is None:
+            ch["timecode"] = ""
+            continue
+        ch["timecode"] = _timecode(ch["start_s"])
+        if prev is not None and ch["start_s"] - prev["start_s"] < gap_min:
+            issues.append(
+                f"章节 {i}「{ch['title']}」距上一章只有 "
+                f"{ch['start_s'] - prev['start_s']:.1f}s（YouTube 要求 ≥{gap_min}s）："
+                "合成一章或调换 anchor")
+        prev = ch
+    return ""
+
+
+def _chapters_text(chapters: list[dict], cfg: dict) -> str:
+    """章节表：表头 + 每行 `时间码 章节名`。没章节返回空串。"""
+    header = str(cfg.get("chapters_header") or _DESC_HEADER).strip()
+    pending = str(cfg.get("chapters_pending") or _DESC_PENDING).strip()
+    if not chapters:
+        return ""
+    lines = [header]
+    for ch in chapters:
+        lines.append(f"{ch['timecode'] or pending} {ch['title']}")
+    return "\n".join(lines)
+
+
+def _build_description(hook: str, chapters: list[dict], cfg: dict) -> str:
+    """拼发布文案：导语 + 空行 + 章节表。LLM 不写这一段，格式只由这里定。"""
+    return "\n\n".join(x for x in (hook.strip(), _chapters_text(chapters, cfg)) if x)
+
+
+# ---------------------------------------------------------------- 拼 Prompt
+
+def build_prompt(project: Project) -> str:
+    """拼完整 Prompt。每次都重拼，不复用旧快照（抄 pages.py:1170）。"""
+    project.require(project.script)
+    cfg = _pkg_cfg(project)
+    script = project.script.read_text(encoding="utf-8-sig").strip()
+    template = (PROMPTS_DIR / "04_packaging.md").read_text(encoding="utf-8")
+    past = _past_titles(project)
+    text = (template
+            .replace("{audience}", str(cfg.get("audience") or "中文有声书听众"))
+            .replace("{n_titles}", str(_int(cfg, "n_titles", 5)))
+            .replace("{title_min}", str(_int(cfg, "title_min", 18)))
+            .replace("{title_max}", str(_int(cfg, "title_max", 28)))
+            .replace("{cover_main_min}", str(_int(cfg, "cover_main_min", 6)))
+            .replace("{cover_main_max}", str(_int(cfg, "cover_main_max", 8)))
+            .replace("{cover_line_min}", str(_LINE_MIN))
+            .replace("{cover_line_max}", str(_LINE_MAX))
+            .replace("{hook_min}", str(_int(cfg, "hook_min", 40)))
+            .replace("{hook_max}", str(_int(cfg, "hook_max", 160)))
+            .replace("{chapters_min}", str(_int(cfg, "chapters_min", 3)))
+            .replace("{chapters_max}", str(_int(cfg, "chapters_max", 8)))
+            .replace("{style_suffix}", str(cfg.get("style_suffix") or "").strip())
+            .replace("{past_titles}",
+                     "\n".join(f"- {x}" for x in past)
+                     or "-（本频道还没有往期标题，这一条不用管）")
+            .replace("{script_chars}", str(len(_CJK.findall(script)))))
+    left = sorted(set(re.findall(r"\{[a-z_]+\}", text)))
+    if left:
+
+        raise ValueError(f"包装模板还有未替换的占位符：{left}")
+    return text + "\n" + script
+
+
+# ---------------------------------------------------------------- 校验落盘
+
+def _parse(raw: str) -> dict:
+    text = _FENCE.sub("", raw.strip()).strip()
+    if not text:
+        raise ValueError("LLM 返回是空的，没有东西可落盘")
+    start, end = text.find("{"), text.rfind("}")
+    if start < 0 or end <= start:
+        raise ValueError("没找到 JSON 对象：要求模型只输出一个 {...}，不要解释和围栏")
+    try:
+        data = json.loads(text[start:end + 1])
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"JSON 解析失败：{exc}。原文已落盘在 raw/，改好重跑即可") from exc
+    if not isinstance(data, dict):
+        raise ValueError("JSON 顶层必须是对象")
+    return data
+
+
+def compose_poster(scene: str, top: str, mid: str, main: str, prefix: str = "") -> str:
+    """按固定版式拼缩略图提示词：左半场景 + 右半三行字。
+
+    三个中文行由 LLM 给（`cover.top/mid/main`），画面描写也由 LLM 给（`cover.scene`），
+    但「哪里放字、用什么字体、什么颜色」一律由 `_POSTER_TEMPLATE` 说话——
+    这是图中文字能画对的前提。
+
+    `prefix` 是海报基调首句，来自 `packaging.cover_prefix`；空串走 horror 默认。
+    """
+    return _POSTER_TEMPLATE.format(prefix=(prefix or "").strip() or DEFAULT_POSTER_PREFIX,
+                                   scene=scene.strip(), top=top.strip(),
+                                   mid=mid.strip(), main=main.strip())
+
+
+def _plant(prompt: str, final: str, raw: str) -> tuple[str, str]:
+    """把提示词里那个「字形不对的字串」就地换成最终正体版本。
+
+    这是本模块最常触发的一条：文稿是简体，LLM 写英文提示词时会顺手把标题也写成
+    简体（实测就是「新坟夜半哭声」），而 `cover.main` 已经转成正体了。字形不一致，
+    模型照着简体画出来必然和缩略图文案对不上。就地替换比让人回去重跑一次划算。
+
+    返回 (提示词, 说明)；说明为空表示本来就没问题。
+    """
+    if not final or _squeeze(final) in _squeeze(prompt):
+        return prompt, ""
+    for cand in (str(raw or "").strip(), _to_hans(final)):
+        if not cand or cand == final:
+            continue
+        if cand in prompt:
+            return (prompt.replace(cand, final),
+                    f"提示词里的「{cand}」已就地改成「{final}」")
+    return prompt, ""
+
+
+_DANGLING = {"elsewhere", "anywhere", "at all", "whatsoever", "in the image",
+             "on the image", "anywhere in the image", "anywhere on the image"}
+
+
+def _strip_no_text(prompt: str) -> str:
+    """拆掉「不要文字」一类的否定短语（含它带出来的残句），保住刚写进去的标题。"""
+    kept: list[str] = []
+    for seg in re.split(r"[,;]", prompt):
+        s = seg.strip(" .;")
+        if not s or _NO_TEXT.search(s) or s.lower() in _DANGLING:
+            continue
+        kept.append(s)
+    return ", ".join(kept)
+
+
+def _fix_prompt(prompt: str, style: str, *, poster: bool) -> str:
+    """按出图模式整理英文提示词：拆掉/补上「无文字」约束，再确保风格词在。"""
+    p = prompt.strip()
+    if poster:
+        p = _strip_no_text(p)
+    elif not _NO_TEXT.search(p):
+        p = p.rstrip(" ,;.") + _NO_TEXT_GUARD
+    if style and style.lower() not in p.lower():
+        p = p.rstrip(" ,;.") + ". " + style
+    return p
+
+
+def finalize(project: Project, raw: str, *, force: bool = False) -> dict:
+    """校验 LLM 原文 → 转正体 → 补风格词 → 写 packaging.json → 标记状态。
+
+    调用方（llmstage.check / llmstage.drive）保证原文已先落进 raw/，
+    所以这里抛错也不会丢人工粘回来的那一份。
+    """
+    cfg = _pkg_cfg(project)
+    variant = str(cfg.get("text_variant") or zhconv.VARIANT_TW)
+    data = _parse(raw)
+    issues: list[str] = []
+    converted = 0
+
+    # ---- 标题 ----
+    n_want = _int(cfg, "n_titles", 5)
+    t_min, t_max = _int(cfg, "title_min", 18), _int(cfg, "title_max", 28)
+    titles: list[dict] = []
+    for i, item in enumerate(data.get("titles") or [], start=1):
+        if isinstance(item, str):
+            item = {"text": item}
+        if not isinstance(item, dict):
+            continue
+        text = str(item.get("text") or "").strip()
+        if not text:
+            continue
+        trad = _to_trad(text, variant)
+        converted += int(trad != text)
+        n = len(trad)
+        if not (t_min <= n <= t_max):
+            issues.append(f"标题 {i} 长度 {n} 字，超出 {t_min}–{t_max}：{trad}")
+        titles.append({"angle": _to_trad(str(item.get("angle") or "").strip(), variant),
+                       "text": trad,
+                       # 理由也转正体：它会被拼进 content/发布文案.txt，混着简体会很扎眼
+                       "why": _to_trad(str(item.get("why") or "").strip(), variant)})
+    if not titles:
+        raise ValueError("titles 是空的：至少要给 1 条标题")
+    if len(titles) < n_want:
+        issues.append(f"只给了 {len(titles)} 条标题，配置要求 {n_want} 条")
+
+    # ---- 封面文案：三行字（顶/中/底大标题）+ 一句英文场景 ----
+    cover = data.get("cover") or {}
+    if not isinstance(cover, dict):
+        raise ValueError("cover 必须是对象")
+    raw_main = str(cover.get("main") or "").strip()
+    raw_top = str(cover.get("top") or "").strip()
+    raw_mid = str(cover.get("mid") or "").strip()
+    raw_sub = str(cover.get("sub") or "").strip()
+    main = _to_trad(raw_main, variant)
+    top = _to_trad(raw_top, variant)
+    mid = _to_trad(raw_mid, variant)
+    sub = _to_trad(raw_sub, variant)
+    if not main:
+        raise ValueError("cover.main 是空的：缩略图底行大标题必须有（图上的字是模型照抄的）")
+    if not top and sub:
+        # 老结果只有 main + sub：把 sub 去掉方括号抬到第一行，免得少一行
+        top = sub.strip("【】").strip()
+
+    poster_raw = str(cover.get("poster_prompt") or "").strip()
+    scene_raw = str(cover.get("scene") or "").strip()
+    # 老 raw（只有一段自由发挥的 poster_prompt，没有三行字/scene）走旧路，保证还能重落盘
+    legacy = bool(poster_raw) and not scene_raw and not raw_top and not raw_mid
+
+    style = str(cfg.get("style_suffix") or "").strip()
+    if legacy:
+        # 先尝试就地修补字形（LLM 十次有九次把标题写成简体），补不上才算真错
+        poster_raw, repaired = _plant(poster_raw, main, raw_main)
+        if repaired:
+            issues.append("ℹ " + repaired)
+        if sub:
+            poster_raw, repaired_sub = _plant(poster_raw, sub, raw_sub)
+            if repaired_sub:
+                issues.append("ℹ " + repaired_sub)
+        if _squeeze(main) not in _squeeze(poster_raw):
+            msg = (f"poster_prompt 里没有逐字出现主标题「{main}」。"
+                   "图像模型只能照抄它看到的字，缺字就必然画成别的字"
+                   "（实测 5 字错 1 字）。")
+            if not force:
+                raise ValueError(msg + " 让 LLM 重出，或手工把标题逐字补进提示词再落盘。")
+            issues.append("⚠ " + msg)
+
+        m_min, m_max = _int(cfg, "cover_main_min", 6), _int(cfg, "cover_main_max", 8)
+        if not (m_min <= len(main) <= m_max):
+            msg = f"封面主标题 {len(main)} 字，要求 {m_min}–{m_max} 字：{main}"
+            if not force:
+                raise ValueError(msg + "。压缩到范围内重跑，或加 --force 收下。")
+            issues.append("⚠ 已强制收下：" + msg)
+
+        poster = _fix_prompt(poster_raw, style, poster=True)
+        old_scene = str(cover.get("scene_prompt") or "").strip()
+        if old_scene:
+            scene = _fix_prompt(old_scene, style, poster=False)
+        else:
+            scene = ""
+            issues.append("没有 scene 提示词：以后要改「纯画面 + 程序叠字」得自己补一条")
+        issues.append("ℹ 这份 raw 是老格式（一整段 poster_prompt）：新版只让 LLM 给"
+                      "「三行字 + 一句 scene」，版式由程序拼，建议用新模板重跑一次")
+    else:
+        missing = [k for k, v in (("cover.top", top), ("cover.mid", mid),
+                                  ("cover.scene", scene_raw)) if not v]
+        if missing:
+            raise ValueError(
+                "缩略图版式要「三行字 + 一句英文场景」，现在缺 "
+                + "、".join(missing)
+                + "。用 prompts/04_packaging.md 重跑 LLM；或手填 packaging.json 后重落盘。")
+        for name, val in (("cover.top", top), ("cover.mid", mid), ("cover.main", main)):
+            if not (_LINE_MIN <= len(val) <= _LINE_MAX):
+                issues.append(f"{name} {len(val)} 字，建议 {_LINE_MIN}–{_LINE_MAX} 字（图上要放得下）：{val}")
+        # 场景里若混进 no text / no letters，会把右半那三行字一起抹掉，先摘干净
+        scene_clean = _strip_no_text(scene_raw) or scene_raw
+        poster = compose_poster(scene_clean, top, mid, main,
+                                  str(cfg.get("cover_prefix") or ""))
+        scene = _fix_prompt(scene_clean, style, poster=False)
+        if sub and not (sub.startswith("【") and sub.endswith("】")):
+            issues.append(f"cover.sub 没加方括号，已按原样保留：{sub}")
+
+    # ---- 悬念导语 + 章节时间轴 ----
+    raw_hook = str(data.get("hook") or "").strip()
+    hook = _to_trad(raw_hook, variant)
+    converted += int(hook != raw_hook)
+    h_min, h_max = _int(cfg, "hook_min", 40), _int(cfg, "hook_max", 160)
+    if not hook:
+        issues.append("没有 hook（悬念导语）：发布文案只剩章节表，重跑一次把导语带上")
+    elif not (h_min <= len(hook) <= h_max):
+        issues.append(f"悬念导语 {len(hook)} 字，配置要求 {h_min}–{h_max} 字：{hook[:24]}…")
+
+    chapters = _clean_chapters(data.get("chapters"), cfg, issues)
+    c_min, c_max = _int(cfg, "chapters_min", 3), _int(cfg, "chapters_max", 8)
+    if not chapters:
+        issues.append(f"没有 chapters：YouTube 章节至少要 {c_min} 条，"
+                      "重跑一次让模型给出章节名与 anchor（锚点句）")
+    elif len(chapters) < c_min:
+        issues.append(f"只给了 {len(chapters)} 个章节，YouTube 至少要 {c_min} 个")
+    elif len(chapters) > c_max:
+        issues.append(f"章节 {len(chapters)} 个，比配置上限 {c_max} 多（能发，只是时间轴偏碎）")
+    time_note = _resolve_times(project, chapters, cfg, issues)
+    if time_note:
+        issues.append("ℹ " + time_note)
+
+    # ---- 保留已选中的那条 ----
+    old = _read_json(project.packaging)
+    picked = old.get("picked", 0)
+    if not isinstance(picked, int) or not (0 <= picked < len(titles)):
+        picked = 0
+
+    description = _build_description(hook, chapters, cfg)
+    out = {
+        "_说明": ("本文件由 silver_radio/packaging.py::finalize() 生成。titles 是候选标题，"
+                  "picked 是选中的那条（上传 YouTube 用）。"
+                  "cover 里 top/mid/main 是**缩略图右半那三行字**（顶行、中间一行、"
+                  "底行金色大标题），cover.scene 是左半画面的英文描写——这四项都来自 LLM，"
+                  "版式（左右 50/50、字号配色、黑描边）由程序按 packaging._POSTER_TEMPLATE "
+                  "拼成 poster_prompt，不用手改；手改了三行字要重拼，用 "
+                  "packaging.set_cover_text() 或直接改完再跑一次出图。scene_prompt 只画场景"
+                  "留字位（纯画面 + 程序叠字时才用）。hook 是发布文案的悬念导语，"
+                  "chapters 的 timecode 由 voice.srt 的真实配音时间算出（别手改秒数，"
+                  "改了文稿或重配后重新「一键生成」重算），description 是把导语与章节"
+                  "拼好、可直接整段贴进 YouTube 描述框的那一份。"),
+        "_meta": {
+            "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "converted_to_traditional": converted,
+            "issues": issues,
+            "script_chars": (len(_CJK.findall(project.script.read_text(encoding="utf-8-sig")))
+                             if project.script.is_file() else 0),
+            "chapter_time_source": str(project.voice_srt)
+                                   if any(c["timecode"] for c in chapters) else "",
+        },
+        "titles": titles,
+        "cover": {
+            "main": main,
+            "top": top,
+            "mid": mid,
+            "sub": sub,
+            "scene": scene_raw,
+            "poster_prompt": poster,
+            "scene_prompt": scene,
+            "image_mode": str((cfg.get("image") or {}).get("mode") or "poster"),
+        },
+        "hook": hook,
+        "chapters": chapters,
+        "description": description,
+        "picked": picked,
+    }
+    write_if_changed(project.packaging,
+                     json.dumps(out, ensure_ascii=False, indent=2) + "\n")
+    _mark(project, count=len(titles), main=main, picked=picked,
+          issues=issues, mode="agent",
+          chapters=len(chapters),
+          chapters_timed=sum(1 for c in chapters if c["timecode"]))
+
+    return {"titles": len(titles), "main": main, "top": top, "mid": mid, "sub": sub,
+            "picked": titles[picked]["text"], "converted_to_traditional": converted,
+            "hook_chars": len(hook), "chapters": len(chapters),
+            "chapters_timed": sum(1 for c in chapters if c["timecode"]),
+            "description_chars": len(description),
+            "issues": issues, "packaging": str(project.packaging),
+            # ℹ 开头的是「程序已经替你改好了」，不算问题，不进告警
+            "warning": ("校验有问题，建议修 raw/ 后重跑：\n  - "
+                        + "\n  - ".join(x for x in issues if not x.startswith("ℹ")))
+                       if any(not x.startswith("ℹ") for x in issues) else ""}
+
+
+# ---------------------------------------------------------------- 出缩略图
+
+def generate_cover(project: Project, *, mode: str = "", pick: int = -1,
+                   force: bool = False, dry_run: bool = False) -> dict:
+    """按 packaging.json 出一张缩略图。**一次只出一张**，重出要显式 --force。
+
+    走工程已有的 `image.image_generation()`（模型名在 `image.model`，本机是
+    gpt-image-2.6-sunburst-4k），尺寸取 `packaging.image.size`，与 S4 正片图分开，
+    因为缩略图要的是 16:9 排版而不是正片的构图。
+    """
+    cfg = _pkg_cfg(project)
+    img = load_raw(project.name).get("image") or {}
+    data = _read_json(project.packaging)
+    if not data.get("titles"):
+        raise FileNotFoundError(
+            f"缺 {project.packaging}：先把「包装」这一站的 LLM 结果落盘，再出图")
+
+    if pick >= 0 and not (0 <= pick < len(data["titles"])):
+        raise ValueError(f"--pick {pick} 越界（0–{len(data['titles']) - 1}）")
+
+    cover = data.get("cover") or {}
+    m = cover_mode(project, explicit=mode)
+    if m not in _COVER_FILE:
+        raise ValueError(f"出图模式只能是 poster / scene，收到 {m!r}")
+    prompt = str(cover.get(f"{m}_prompt") or "").strip()
+    if not prompt:
+        raise ValueError(f"cover.{m}_prompt 是空的，出不了图")
+
+    out = project.root / _COVER_FILE[m]
+    if out.is_file() and not force:
+        return {"ok": True, "skipped": True, "mode": m, "image": str(out),
+                "hint": "已有缩略图；要重出加 --force（会覆盖并再花一次钱）"}
+
+    size = str((cfg.get("image") or {}).get("size") or img.get("size") or "2560x1440")
+    model = img.get("model")
+    if dry_run:
+        # 预演只读：连 --pick 都不落盘，免得「看一眼」把配置改了
+        return {"dry_run": True, "mode": m, "model": model, "size": size,
+                "prompt_chars": len(prompt), "image": str(out)}
+    if pick >= 0:
+        data["picked"] = pick
+        write_if_changed(project.packaging,
+                         json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+        _mark(project, picked=pick)
+    if not img.get("api_key"):
+        raise RuntimeError(
+            "没配 image.api_key，出不了缩略图。填系统级 config/def_config.json 的 "
+            "image.api_key，或设环境变量 SILVER_IMAGE_API_KEY（本机由 config/set_keys.bat 注入）。")
+
+    png, usage = image_generation(
+        base_url=img["base_url"], api_key=img["api_key"], model=model,
+        prompt=prompt, size=size,
+        quality=str((cfg.get("image") or {}).get("quality") or "high"),
+        timeout_s=img.get("timeout_s", 300), retries=img.get("max_retries", 3))
+    if png is None:
+        raise RuntimeError("没拿到图片字节")
+    png, note = ensure_png(png)     # 上游偶发回 WebP：转成 PNG 照样收（2026-11-19）
+    out.write_bytes(png)
+    _mark(project, cover=str(out), cover_mode=m, cover_bytes=out.stat().st_size,
+          cover_prompt=prompt[:200])
+
+    picked = data.get("picked", 0)
+    title = ""
+    if isinstance(picked, int) and 0 <= picked < len(data["titles"]):
+        title = str((data["titles"][picked] or {}).get("text") or "")
+    return {"ok": True, "mode": m, "model": model, "size": size,
+            "image": str(out), "bytes": out.stat().st_size,
+            "title": title, "usage": usage, "converted": note}
+
+
+def cover_mode(project: Project, *, explicit: str = "") -> str:
+    """当前该用哪条提示词出图：显式参数 > packaging.json 里落的 > 配置默认 > poster。"""
+    if explicit:
+        return explicit.strip().lower()
+    data = _read_json(project.packaging)
+    saved = str((data.get("cover") or {}).get("image_mode") or "").strip().lower()
+    if saved in _COVER_FILE:
+        return saved
+    default = str((_pkg_cfg(project).get("image") or {}).get("mode") or "poster").strip().lower()
+    return default if default in _COVER_FILE else "poster"
+
+
+# ---------------------------------------------------------------- 读改（CLI 内部共用）
+
+def load(project: Project) -> dict:
+    """读 packaging.json。没有就当空字典，让调用方自己判断空不空。"""
+    return _read_json(project.packaging)
+
+
+def save(project: Project, data: dict) -> Path:
+    """按项目格式写回（改标题、改 picked 都走这里，格式只有一处）。"""
+    write_if_changed(project.packaging,
+                     json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+    return project.packaging
+
+
+def set_picked(project: Project, idx: int) -> dict:
+    """选定第 idx 条标题（上传 YouTube 用）。越界抛错，不静默夹紧。"""
+    data = load(project)
+    titles = data.get("titles") or []
+    if not isinstance(titles, list) or not titles:
+        raise FileNotFoundError(f"{project.packaging} 里还没有标题，先落盘 LLM 结果")
+    if not (0 <= idx < len(titles)):
+        raise ValueError(f"标题序号 {idx} 越界（0–{len(titles) - 1}）")
+    data["picked"] = idx
+    save(project, data)
+    _mark(project, picked=idx)
+    return data
+
+
+def set_cover_text(project: Project, *, main: str = "", sub: str = "",
+                   top: str = "", mid: str = "") -> dict:
+    """手改缩略图那三行字（模型写错字、或想换个说法时用）。
+
+    改完必须**重拼提示词**：图上的字是模型照抄提示词里的，提示词不改，改了文案也没用。
+    新版（有 `cover.scene`）直接用 `compose_poster` 重拼，一次到位；老版没有三行字，
+    只能在原来那段 poster_prompt 里做字符串替换。
+    """
+    data = load(project)
+    cover = data.get("cover") or {}
+    if not cover:
+        raise FileNotFoundError(f"{project.packaging} 里还没有 cover，先落盘 LLM 结果")
+    cfg = _pkg_cfg(project)
+    variant = str(cfg.get("text_variant") or zhconv.VARIANT_TW)
+    old_main = str(cover.get("main") or "")
+    old_top = str(cover.get("top") or "")
+    old_mid = str(cover.get("mid") or "")
+    new_main = _to_trad(main.strip() or old_main, variant)
+    new_top = _to_trad(top.strip() or old_top, variant)
+    new_mid = _to_trad(mid.strip() or old_mid, variant)
+
+    scene = str(cover.get("scene") or "").strip()
+    if scene and new_top and new_mid and new_main:
+        cover["poster_prompt"] = compose_poster(
+            scene, new_top, new_mid, new_main, str(cfg.get("cover_prefix") or ""))
+    else:
+        old_sub = str(cover.get("sub") or "")
+        new_sub = _to_trad(sub.strip() or old_sub, variant)
+        for old, new in ((old_main, new_main), (old_sub, new_sub)):
+            p = str(cover.get("poster_prompt") or "")
+            if old and new != old and old in p:
+                cover["poster_prompt"] = p.replace(old, new)
+        cover["sub"] = new_sub
+
+    cover["main"], cover["top"], cover["mid"] = new_main, new_top, new_mid
+    data["cover"] = cover
+    save(project, data)
+    _mark(project, main=new_main)
+    return data
+
+
+def set_hook(project: Project, text: str) -> dict:
+    """手改悬念导语后重建发布文案。程序照样转正体——这条规矩不给编辑框开例外。"""
+    data = load(project)
+    if not data:
+        raise FileNotFoundError(f"{project.packaging} 还不存在，先落盘 LLM 结果")
+    cfg = _pkg_cfg(project)
+    variant = str(cfg.get("text_variant") or zhconv.VARIANT_TW)
+    hook = _to_trad(text.strip(), variant)
+    data["hook"] = hook
+    chapters = [c for c in (data.get("chapters") or []) if isinstance(c, dict)]
+    data["description"] = _build_description(hook, chapters, cfg)
+    save(project, data)
+    return data
+
+
+def sync_chapters(project: Project) -> dict:
+    """只重算章节秒数 + 重建发布文案（不动标题、不动出图提示词）。
+
+    什么时候用：① 包装比 S2 早做完，配音之后来补秒数；② 手改过某条 anchor；
+    ③ 重配过一次音（cue 时间变了）。
+    **改过 script.txt 就不是补时间能解决的**：anchor 靠文稿定位，文稿一变这套
+    章节整体作废，必须重跑 finalize。
+    """
+    data = load(project)
+    chapters = [c for c in (data.get("chapters") or []) if isinstance(c, dict)]
+    if not chapters:
+        raise FileNotFoundError(
+            f"{project.packaging.name} 里还没有 chapters：先落盘一次带章节的包装结果")
+    cfg = _pkg_cfg(project)
+    issues: list[str] = []
+    for ch in chapters:
+        ch["start_s"] = None
+        ch["timecode"] = ""
+    note = _resolve_times(project, chapters, cfg, issues)
+    if note:
+        issues.append("ℹ " + note)
+
+    hook = str(data.get("hook") or "")
+    data["chapters"] = chapters
+    data["description"] = _build_description(hook, chapters, cfg)
+    meta = data.get("_meta") or {}
+    timed = sum(1 for ch in chapters if ch["timecode"])
+    meta["chapter_time_source"] = str(project.voice_srt) if timed else ""
+    meta["chapters_synced_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    data["_meta"] = meta
+    save(project, data)
+    _mark(project, chapters=len(chapters), chapters_timed=timed)
+
+    return {"chapters": len(chapters), "timed": timed,
+            "untimed": [ch["title"] for ch in chapters if not ch["timecode"]],
+            "description": data["description"], "issues": issues,
+            "note": note or "章节秒数已按 voice.srt 重算",
+            "source": str(project.voice_srt) if timed else ""}
+
+
+# ---------------------------------------------------------------- 一键生成 content/
+#
+# 从这里开始是「拿去发布」的那一步。前面那些（packaging.json / cover.png）都是过程
+# 文件，字段多、要读懂才知道哪个是哪个；发布时人要做的事只有两件：把文字粘进
+# YouTube 描述框、把图片拖到缩略图位置。所以合成两个文件、放到一个固定目录里，
+# 不再让人在 JSON 和一堆 png 之间找。
+
+
+#: 缺件时写在文本里的提示。**不是错误**——多半是 `packaging.json` 还没重跑新版包装
+#: （老结果里没有 hook / chapters），所以每句都说明「怎么才会有」，而不是干巴巴写「无」。
+_NO_TITLE = "（还没有标题：先把 LLM 的返回粘进包装页，点「校验并落盘」）"
+_NO_DESC = "（还没有发布文案：导语与章节都还没有，重跑一次包装就有了）"
+_NO_HOOK = ("（还没有悬念导语：老版包装结果里没有这一项，"
+            "用 prompts/04_packaging.md 重跑一次 LLM 再落盘）")
+_NO_CHAPTERS = ("（还没有章节：老版包装结果里没有这一项，重跑一次包装；"
+                "秒数要等 S2 配音出来才填得满）")
+
+
+def build_content_text(project: Project, data: dict | None = None) -> str:
+    """拼「一个文本装完全部文字」：标题 → 发布文案 → 导语 → 章节 → 候选标题。
+
+    顺序按「要粘出去的东西在前」排，复制时从段首拖到段尾即可，不用在一堆标注里挑。
+    **导语与章节除了拼在发布文案里，还各自单列一份**：发布文案是整段贴进 YouTube
+    描述框的成品，单列那两份是给人改字用的（改了导语想只换那一段、章节想单独核对
+    秒数，都不用在一整段里找）。发布文案本身仍由 `_build_description` 现拼，
+    所以两份单列的内容和它永远一致。
+
+    这段文本是**纯派生**的（packaging.json 变了它就跟着变），不做二次编辑：
+    要改就改 hook / 选别的标题 / 重落盘，然后重新一键生成。
+    """
+    data = load(project) if data is None else data
+    cfg = _pkg_cfg(project)
+    titles = [t for t in (data.get("titles") or []) if isinstance(t, dict)]
+    picked = data.get("picked", 0)
+    if not isinstance(picked, int) or not (0 <= picked < len(titles)):
+        picked = 0
+    head = str((titles[picked].get("text") if titles else "") or "").strip()
+    hook = str(data.get("hook") or "").strip()
+    chapters = [c for c in (data.get("chapters") or []) if isinstance(c, dict)]
+    chapter_text = _chapters_text(chapters, cfg)
+    desc = (str(data.get("description") or "").strip()
+            or _build_description(hook, chapters, cfg))
+
+    blocks = [
+        "【标题 · 上传 YouTube 用这一条】\n" + (head or _NO_TITLE),
+        "【发布文案 · 整段复制进 YouTube 描述框】\n" + (desc or _NO_DESC),
+        "【悬念导语 · 就是发布文案第一段】\n" + (hook or _NO_HOOK),
+        f"【章节时间轴 · {len(chapters)} 章，秒数按配音算】\n"
+        + (chapter_text or _NO_CHAPTERS),
+    ]
+    if titles:
+        lines = [f"【标题候选 · {len(titles)} 条，★ 就是上面那条】"]
+        for i, t in enumerate(titles):
+            mark = "★" if i == picked else " "
+            lines.append(f"{mark}{i + 1}. {str(t.get('text') or '').strip()}")
+            angle = str(t.get("angle") or "").strip()
+            why = str(t.get("why") or "").strip()
+            if angle or why:
+                lines.append(f"      〔{angle or '—'}〕{why}")
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks).rstrip() + "\n"
+
+
+def export_content(project: Project, *, regenerate: bool = False,
+                   sync: bool = True, dry_run: bool = False) -> dict:
+    """一键生成：缩略图 + 发布文案 + 标题候选，整份落到 `workspace/<剧>/content/`。
+
+    做的事，按顺序：
+
+    1. 还没有 `packaging.json` 但有 `raw/04_packaging.json` → 先校验落盘一次
+       （人已经把 LLM 结果粘进来了，就别让他再点一次「校验并落盘」）；
+    2. `sync=True` 先拿 `voice.srt` 重算章节秒数——每次一键都重算，成本几乎为零，
+       省得「改了文稿 / 重配了音」之后拿旧秒数发出去；
+    3. 没有缩略图就出一张；`regenerate=True` 时不管有没有都重出（花钱，需显式打开）；
+    4. 文字落 `content/发布文案.txt`，图拷贝成 `content/缩略图.png`。
+
+    **文案先写、图后退**：出图失败（没 key、站点抽风）时文字已经在 content/ 里了，
+    报错信息会说明这一点，不至于白跑一趟。
+    """
+    data = load(project)
+    if not data.get("titles"):
+        raw = project.load_raw("packaging")
+        if not raw:
+            raise FileNotFoundError(
+                f"{project.packaging.name} 里还没有标题：先把上面 LLM 的返回粘进来点"
+                "「校验并落盘」，再一键生成")
+        finalize(project, raw)
+        data = load(project)
+
+    notes: list[str] = []
+    if sync and [c for c in (data.get("chapters") or []) if isinstance(c, dict)]:
+        try:
+            r = sync_chapters(project)
+        except (OSError, ValueError) as exc:      # 字幕坏了不该挡发布文案
+            notes.append(f"章节秒数没重算（{exc}）")
+        else:
+            if r["timed"]:
+                notes.append(f"章节秒数已按 voice.srt 重算：{r['timed']}/{r['chapters']} 条")
+                if r["untimed"]:
+                    notes.append("没定位到的章节：" + "、".join(r["untimed"]))
+            else:
+                notes.append(r.get("note") or "章节秒数还没算（缺 voice.srt）")
+            data = load(project)
+
+    # 章节对象要在 sync 之后重新取：sync 是重写 packaging.json 再落盘，
+    # 手里这份 data（以及它的 chapters）还是重算之前的
+    chapters = [c for c in (data.get("chapters") or []) if isinstance(c, dict)]
+    text = build_content_text(project, data)
+    cover_src = project.cover
+    will_gen = regenerate or not cover_src.is_file()
+
+    if dry_run:
+        return {"dry_run": True, "content_dir": str(project.content),
+                "text": str(project.content_text), "image": str(project.content_image),
+                "will_generate_cover": will_gen, "chars": len(text),
+                "notes": notes}
+
+    write_if_changed(project.content_text, text)
+
+    if will_gen:
+        try:
+            generate_cover(project, mode="poster", force=regenerate)
+        except (FileNotFoundError, RuntimeError, ValueError) as exc:
+            raise RuntimeError(
+                f"发布文案已经写到 {project.content_text.name}，但缩略图没出成：{exc}") from exc
+
+    target = project.content_image
+    if not target.is_file() or target.stat().st_size != cover_src.stat().st_size \
+            or target.read_bytes() != cover_src.read_bytes():
+        shutil.copyfile(cover_src, target)
+
+    picked = data.get("picked", 0)
+    titles = [t for t in (data.get("titles") or []) if isinstance(t, dict)]
+    if not isinstance(picked, int) or not (0 <= picked < len(titles)):
+        picked = 0
+    head = str((titles[picked].get("text") if titles else "") or "").strip()
+    _mark(project, content=str(project.content),
+          content_text=str(project.content_text),
+          content_image=str(target), title=head,
+          generated_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+
+    return {"ok": True, "content_dir": str(project.content),
+            "text": str(project.content_text), "image": str(target),
+            "title": head, "chars": len(text), "titles": len(titles),
+            "chapters": len(chapters),
+            "chapters_timed": sum(1 for c in chapters if c.get("timecode")),
+            "generated_cover": will_gen,
+            "image_mb": round(target.stat().st_size / 1024 / 1024, 2),
+            "notes": [n for n in notes if n]}
+
+
+def refresh_content_text(project: Project) -> bool:
+    """只重写 `content/发布文案.txt`，不碰图、不调 API。返回是否真的改动了。
+
+    什么时候用：换了一条标题（`picked`）、改了导语——文本变了但图不用重出。
+    还没一键生成过（content/ 里没这个文件）就直接返回 False：不凭空造一个半成品目录。
+    """
+    if not project.content_text.is_file():
+        return False
+    return write_if_changed(project.content_text, build_content_text(project))
+
+
+# ---------------------------------------------------------------- 入口
+
+def run(project: Project, *, dry_run: bool = False, force: bool = False,
+        image: bool = False, mode: str = "", pick: int = -1) -> dict:
+    """三态落盘驱动：拼 Prompt → 有 raw 就校验落盘 → 无 raw 就停下来等人。
+
+    只用 llmstage，不调任何 LLM API：包装的提示词质量占了结果的一大半，
+    值得人肉挑模型、来回试（`llm.mode` 只作用于 polish / shots）。
+    """
+    res = llmstage.drive(project, "packaging",
+                        build_prompt=lambda: build_prompt(project),
+                        has_final=project.packaging.is_file(),
+                        dry_run=dry_run, force=force)
+    if image and res.get("status") == "done" and not dry_run:
+        res["cover"] = generate_cover(project, mode=mode, pick=pick, force=force)
+    return res

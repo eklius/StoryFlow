@@ -1,0 +1,352 @@
+{
+ "generated": "2026-11-12 20:04",
+ "note": "**加在已有音频片段上的空间处理**，不是音效素材。SDK 拿不到剪映音效库的样本（鼓声/风声/关门声那种），那类只能用本地 wav（见 `assets/sfx/`）。",
+ "_excluded": "变声（ToneEffectType 57）/ 声音成曲（SpeechToSongType 6）按需求排除，不进清单、模型无从选到",
+ "scene": {
+  "label": "场景音",
+  "count": 85,
+  "vip_count": 73,
+  "items": [
+   {
+    "name": "_8bit",
+    "vip": false
+   },
+   {
+    "name": "低保真",
+    "vip": false
+   },
+   {
+    "name": "合成器",
+    "vip": false
+   },
+   {
+    "name": "回音",
+    "vip": false
+   },
+   {
+    "name": "扩音器",
+    "vip": false
+   },
+   {
+    "name": "水下",
+    "vip": false
+   },
+   {
+    "name": "没电了",
+    "vip": false
+   },
+   {
+    "name": "环绕音",
+    "vip": false
+   },
+   {
+    "name": "电音",
+    "vip": false
+   },
+   {
+    "name": "颤音",
+    "vip": false
+   },
+   {
+    "name": "麦霸",
+    "vip": false
+   },
+   {
+    "name": "黑胶",
+    "vip": false
+   },
+   {
+    "name": "_360度环绕音",
+    "vip": true
+   },
+   {
+    "name": "_3d环绕音",
+    "vip": true
+   },
+   {
+    "name": "Autotune",
+    "vip": true
+   },
+   {
+    "name": "Livehouse",
+    "vip": true
+   },
+   {
+    "name": "下雨",
+    "vip": true
+   },
+   {
+    "name": "乡村大喇叭",
+    "vip": true
+   },
+   {
+    "name": "人声增强",
+    "vip": true
+   },
+   {
+    "name": "人声增强3",
+    "vip": true
+   },
+   {
+    "name": "低保真扩音器",
+    "vip": true
+   },
+   {
+    "name": "低音增强",
+    "vip": true
+   },
+   {
+    "name": "低音增强2",
+    "vip": true
+   },
+   {
+    "name": "停车场",
+    "vip": true
+   },
+   {
+    "name": "冥想",
+    "vip": true
+   },
+   {
+    "name": "冰川之下",
+    "vip": true
+   },
+   {
+    "name": "刮风",
+    "vip": true
+   },
+   {
+    "name": "午夜电台",
+    "vip": true
+   },
+   {
+    "name": "噪音混响",
+    "vip": true
+   },
+   {
+    "name": "回声",
+    "vip": true
+   },
+   {
+    "name": "回忆人声",
+    "vip": true
+   },
+   {
+    "name": "地狱",
+    "vip": true
+   },
+   {
+    "name": "复古收音机",
+    "vip": true
+   },
+   {
+    "name": "复古收音机2",
+    "vip": true
+   },
+   {
+    "name": "复古电视",
+    "vip": true
+   },
+   {
+    "name": "失真电子",
+    "vip": true
+   },
+   {
+    "name": "宽阔人声",
+    "vip": true
+   },
+   {
+    "name": "对讲机",
+    "vip": true
+   },
+   {
+    "name": "山洞",
+    "vip": true
+   },
+   {
+    "name": "广播",
+    "vip": true
+   },
+   {
+    "name": "延迟回声",
+    "vip": true
+   },
+   {
+    "name": "恐怖音效",
+    "vip": true
+   },
+   {
+    "name": "房间",
+    "vip": true
+   },
+   {
+    "name": "捂嘴",
+    "vip": true
+   },
+   {
+    "name": "教堂",
+    "vip": true
+   },
+   {
+    "name": "教室",
+    "vip": true
+   },
+   {
+    "name": "时光扭曲",
+    "vip": true
+   },
+   {
+    "name": "森林",
+    "vip": true
+   },
+   {
+    "name": "楼道",
+    "vip": true
+   },
+   {
+    "name": "楼道回声",
+    "vip": true
+   },
+   {
+    "name": "氦气",
+    "vip": true
+   },
+   {
+    "name": "沙漠",
+    "vip": true
+   },
+   {
+    "name": "洞穴回声",
+    "vip": true
+   },
+   {
+    "name": "派对",
+    "vip": true
+   },
+   {
+    "name": "浴室",
+    "vip": true
+   },
+   {
+    "name": "深海回声",
+    "vip": true
+   },
+   {
+    "name": "深邃人声",
+    "vip": true
+   },
+   {
+    "name": "清澈人声",
+    "vip": true
+   },
+   {
+    "name": "演唱会",
+    "vip": true
+   },
+   {
+    "name": "演讲舞台",
+    "vip": true
+   },
+   {
+    "name": "环绕回声",
+    "vip": true
+   },
+   {
+    "name": "电台播音",
+    "vip": true
+   },
+   {
+    "name": "电话",
+    "vip": true
+   },
+   {
+    "name": "留声机",
+    "vip": true
+   },
+   {
+    "name": "百老汇",
+    "vip": true
+   },
+   {
+    "name": "空灵感",
+    "vip": true
+   },
+   {
+    "name": "空谷回声",
+    "vip": true
+   },
+   {
+    "name": "立体声",
+    "vip": true
+   },
+   {
+    "name": "管道",
+    "vip": true
+   },
+   {
+    "name": "老式电话",
+    "vip": true
+   },
+   {
+    "name": "蚊子变声",
+    "vip": true
+   },
+   {
+    "name": "言灵术",
+    "vip": true
+   },
+   {
+    "name": "豪宅回声",
+    "vip": true
+   },
+   {
+    "name": "超市广播",
+    "vip": true
+   },
+   {
+    "name": "超级混响",
+    "vip": true
+   },
+   {
+    "name": "超重低音",
+    "vip": true
+   },
+   {
+    "name": "迷幻",
+    "vip": true
+   },
+   {
+    "name": "迷幻电子",
+    "vip": true
+   },
+   {
+    "name": "闷响",
+    "vip": true
+   },
+   {
+    "name": "震撼全景音",
+    "vip": true
+   },
+   {
+    "name": "音乐厅",
+    "vip": true
+   },
+   {
+    "name": "颤抖电音",
+    "vip": true
+   },
+   {
+    "name": "马路边",
+    "vip": true
+   },
+   {
+    "name": "高解析人声",
+    "vip": true
+   },
+   {
+    "name": "高音增强",
+    "vip": true
+   }
+  ]
+ }
+}

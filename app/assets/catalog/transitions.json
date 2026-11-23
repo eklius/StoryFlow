@@ -1,0 +1,2728 @@
+{
+ "generated": "2026-11-12 20:04",
+ "count": 453,
+ "overlap_count": 399,
+ "nonoverlap_count": 54,
+ "vip_count": 323,
+ "note": "overlap=true 表示渲染时会占用前后片段的重叠时长；本项目的口径见 config.edit.transition.compensate_overlap",
+ "items": [
+  {
+   "name": "中心旋转",
+   "dur_s": 0.5,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "冰雪结晶",
+   "dur_s": 0.5,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "冲鸭",
+   "dur_s": 0.5,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "动漫云朵",
+   "dur_s": 0.5,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "动漫漩涡",
+   "dur_s": 0.5,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "动漫火焰",
+   "dur_s": 0.5,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "动漫闪电",
+   "dur_s": 0.5,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "向下流动",
+   "dur_s": 0.5,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "向右流动",
+   "dur_s": 0.5,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "向左",
+   "dur_s": 0.5,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "水波卷动",
+   "dur_s": 0.5,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "水波向右",
+   "dur_s": 0.5,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "水波向左",
+   "dur_s": 0.5,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "波点向右",
+   "dur_s": 0.5,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "白色墨花",
+   "dur_s": 0.5,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "白色烟雾",
+   "dur_s": 0.5,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "矩形分割",
+   "dur_s": 0.5,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "箭头向右",
+   "dur_s": 0.5,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "蓝色线条",
+   "dur_s": 0.5,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "闪白",
+   "dur_s": 0.5,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "闪黑",
+   "dur_s": 0.5,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "黑色烟雾",
+   "dur_s": 0.5,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "向上",
+   "dur_s": 1.0,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "向下",
+   "dur_s": 1.0,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "向右",
+   "dur_s": 1.0,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "拉远",
+   "dur_s": 1.0,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "推近",
+   "dur_s": 1.0,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "故障",
+   "dur_s": 1.0,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "泛白",
+   "dur_s": 1.0,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "漩涡",
+   "dur_s": 1.0,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "色差逆时针",
+   "dur_s": 1.0,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "色差顺时针",
+   "dur_s": 1.0,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "镜像翻转",
+   "dur_s": 1.0,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "雪花故障",
+   "dur_s": 1.0,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "弹幕转场",
+   "dur_s": 4.0,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "打板转场_I",
+   "dur_s": 4.0,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "打板转场_II",
+   "dur_s": 4.0,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "气泡转场",
+   "dur_s": 4.0,
+   "overlap": false,
+   "vip": false
+  },
+  {
+   "name": "开心",
+   "dur_s": 0.5,
+   "overlap": false,
+   "vip": true
+  },
+  {
+   "name": "彩色像素",
+   "dur_s": 0.5,
+   "overlap": false,
+   "vip": true
+  },
+  {
+   "name": "旧胶片",
+   "dur_s": 0.5,
+   "overlap": false,
+   "vip": true
+  },
+  {
+   "name": "炫光_II",
+   "dur_s": 0.5,
+   "overlap": false,
+   "vip": true
+  },
+  {
+   "name": "炫光_III",
+   "dur_s": 0.5,
+   "overlap": false,
+   "vip": true
+  },
+  {
+   "name": "生气",
+   "dur_s": 0.5,
+   "overlap": false,
+   "vip": true
+  },
+  {
+   "name": "闪动光斑",
+   "dur_s": 0.5,
+   "overlap": false,
+   "vip": true
+  },
+  {
+   "name": "闹钟",
+   "dur_s": 0.5,
+   "overlap": false,
+   "vip": true
+  },
+  {
+   "name": "信号故障_II",
+   "dur_s": 0.67,
+   "overlap": false,
+   "vip": true
+  },
+  {
+   "name": "空间弹动",
+   "dur_s": 1.0,
+   "overlap": false,
+   "vip": true
+  },
+  {
+   "name": "空间弹动_II",
+   "dur_s": 1.0,
+   "overlap": false,
+   "vip": true
+  },
+  {
+   "name": "空间弹动_III",
+   "dur_s": 1.0,
+   "overlap": false,
+   "vip": true
+  },
+  {
+   "name": "空间弹动_IV",
+   "dur_s": 1.0,
+   "overlap": false,
+   "vip": true
+  },
+  {
+   "name": "色差故障",
+   "dur_s": 1.0,
+   "overlap": false,
+   "vip": true
+  },
+  {
+   "name": "圆形分割",
+   "dur_s": 1.5,
+   "overlap": false,
+   "vip": true
+  },
+  {
+   "name": "色块故障",
+   "dur_s": 3.0,
+   "overlap": false,
+   "vip": true
+  },
+  {
+   "name": "闪白_II",
+   "dur_s": 0.3,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "白光快闪",
+   "dur_s": 0.4,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "上移",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "下移",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "云朵",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "倒影",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "分割",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "分割_II",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "分割_III",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "分割_IV",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "压缩",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "叠化",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "向上擦除",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "向下擦除",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "向右上",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "向右下",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "向右拉伸",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "向右擦除",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "向左上",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "向左下",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "向左拉伸",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "向左擦除",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "圆形遮罩",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "开幕",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "弹跳",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "拍摄器",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "斜向分割",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "星星",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "星星_II",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "模糊",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "横向分割",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "横向模糊",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "横线",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "水墨",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "爱心",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "爱心_II",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "爱心上升",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "画笔擦除",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "百叶窗",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "眨眼",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "窗格",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "立方体",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "竖向分割",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "竖线",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "粒子",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "翻页",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "色彩溶解",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "逆时针旋转",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "顺时针旋转",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "频闪",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "风车",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "黑色块",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "复古放映",
+   "dur_s": 0.6,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "拉伸_II",
+   "dur_s": 0.6,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "竖向模糊_II",
+   "dur_s": 0.66,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "左下角_II",
+   "dur_s": 0.7,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "撕纸拉屏",
+   "dur_s": 0.7,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "前后对比_II",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "圆形分割_II",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "抖动",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "抖动_II",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "抠像旋转",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "竖向模糊",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "逆时针旋转_II",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "顺时针旋转_II",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "上下翻页",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "叠加",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "右移",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "吸入",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "回忆下滑",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "圆形扫描",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "圆形遮罩_II",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "岁月的痕迹",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "左移",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "放射",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "故障拼贴",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "横向拉幕",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "泛光",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "渐变擦除",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "滑动",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "竖向拉幕",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "色彩溶解_II",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "色彩溶解_III",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "震动",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "马赛克",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "拉伸",
+   "dur_s": 1.2,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "雾化",
+   "dur_s": 1.2,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "翻篇",
+   "dur_s": 1.3,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "_3D空间",
+   "dur_s": 1.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "烟雾转场",
+   "dur_s": 1.5,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "电视故障_I",
+   "dur_s": 1.6,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "电视故障_II",
+   "dur_s": 1.6,
+   "overlap": true,
+   "vip": false
+  },
+  {
+   "name": "闪回",
+   "dur_s": 0.2,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "全息投影",
+   "dur_s": 0.4,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "波动_II",
+   "dur_s": 0.4,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "云朵_II",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "信号故障",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "光束",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "几何分割",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "叠化扭曲",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "向左拉屏",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "喜欢",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "四格展开",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "回忆",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "回忆_II",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "小喇叭",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "快涂擦除",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "快门",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "扫光",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "抽象前景",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "抽象前景_II",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "摄像机",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "撕纸",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "方形分割",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "旋焦",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "旧胶片_II",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "星星_III",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "水滴",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "波动",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "炫光",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "炸弹",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "燃烧",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "燃烧_II",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "燃烧_III",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "爆米花",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "空间上移",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "超赞",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "透镜故障",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "霓虹闪光_II",
+   "dur_s": 0.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "下滑",
+   "dur_s": 0.55,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "镜头速移",
+   "dur_s": 0.567,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "复古漏光_II",
+   "dur_s": 0.6,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "拉开",
+   "dur_s": 0.6,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "旋转震动",
+   "dur_s": 0.6,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "波动故障",
+   "dur_s": 0.6,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "爆闪_II",
+   "dur_s": 0.6,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "爱心模糊",
+   "dur_s": 0.6,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "相片拼贴",
+   "dur_s": 0.6,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "竖移模糊",
+   "dur_s": 0.6,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "色散晃镜",
+   "dur_s": 0.6,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "负片下滑",
+   "dur_s": 0.6,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "闪黑_II",
+   "dur_s": 0.6,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "霓虹闪光",
+   "dur_s": 0.6,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "鱼眼波纹",
+   "dur_s": 0.6,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "空间跳跃",
+   "dur_s": 0.633,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "回忆拉屏_II",
+   "dur_s": 0.7,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "圆盘旋转",
+   "dur_s": 0.7,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "圣诞树",
+   "dur_s": 0.7,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "抖动缩小",
+   "dur_s": 0.7,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "摇镜",
+   "dur_s": 0.7,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "放大镜",
+   "dur_s": 0.7,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "故障模糊",
+   "dur_s": 0.7,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "斜向闪光",
+   "dur_s": 0.7,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "斜线翻页",
+   "dur_s": 0.7,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "曝光摇镜",
+   "dur_s": 0.7,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "泼墨晕染",
+   "dur_s": 0.7,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "漩涡扭曲",
+   "dur_s": 0.7,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "炫光扭动",
+   "dur_s": 0.7,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "相片切换",
+   "dur_s": 0.7,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "纸团",
+   "dur_s": 0.7,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "胶片融化",
+   "dur_s": 0.7,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "色散闪烁_II",
+   "dur_s": 0.7,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "黑白摇镜",
+   "dur_s": 0.7,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "滚动立方",
+   "dur_s": 0.733,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "万花筒",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "三屏闪切",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "倾斜拉伸",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "倾斜模糊",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "像素冲屏",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "可爱爆炸",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "后台切换",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "向下拖拽",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "复古漏光",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "多屏定格",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "大圆盘",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "左移弹动",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "幻影",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "弹动发光",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "抖动放大",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "拍摄器_III",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "斜向模糊",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "新篇章",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "旋转圆球",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "旋转翻页",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "星光叠化",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "星星模糊",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "暧昧光晕",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "未来光谱",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "未来光谱II",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "横移模糊",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "漫画撕纸",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "百叶窗_II",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "穿越_III",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "立体翻转",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "立体翻页",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "立体翻页_II",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "粉色反转片",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "胶片擦除",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "色彩溶解_IV",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "色彩溶解_V",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "色散漩涡",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "色散闪烁",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "荧光爆闪",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "蓝色反转片",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "金色光斑",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "闪光灯_III",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "马赛克_II",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "鱼眼",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "鱼眼_II",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "黑色反转片",
+   "dur_s": 0.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "溶解推进",
+   "dur_s": 0.806,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "挤压分屏",
+   "dur_s": 0.83,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "大波浪",
+   "dur_s": 0.833,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "冲屏扭曲",
+   "dur_s": 0.9,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "分屏下滑",
+   "dur_s": 0.9,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "剧烈摇晃",
+   "dur_s": 0.9,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "吃掉",
+   "dur_s": 0.9,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "弹出",
+   "dur_s": 0.9,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "拍摄器_II",
+   "dur_s": 0.9,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "推近_II",
+   "dur_s": 0.9,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "旋转纵深",
+   "dur_s": 0.9,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "水滴_II",
+   "dur_s": 0.9,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "环形色散",
+   "dur_s": 0.9,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "翻页_II",
+   "dur_s": 0.9,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "X形震闪",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "三屏放大",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "三屏滑入",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "亮点模糊",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "六边形变焦",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "几何滑动",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "卡片弹出",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "发光变焦",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "可爱龙龙",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "四屏转换",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "回忆拉屏",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "图片放大",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "复古叠影",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "复古放映_II",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "复古胶片",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "字母拼贴",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "小恶魔",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "幻觉",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "心形叠化",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "快速缩放",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "快速震闪",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "惊悚屏闪",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "扭曲弹动",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "扭曲旋入",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "扭曲溶解",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "抖动缩小_II",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "折痕胶带",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "拉框入屏",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "推远_II",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "摇晃描边",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "收缩抖动",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "故障扫描",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "数字矩阵",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "方形变焦",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "方形模糊",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "方形模糊_II",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "旋转圆盘",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "旋转圆盘_II",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "旋转快门",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "旋转拨盘",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "星星变焦",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "星星吸入",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "春日光斑",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "条形模糊",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "模糊放大",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "横向分屏",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "横向震动",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "水滴溶解",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "汇聚",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "泡泡模糊",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "流光",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "滑动弹出",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "滑动放大",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "火焰湍流",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "炫光弹动",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "热成像",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "爆闪",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "爱心气球",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "玻璃破碎",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "玻璃破碎_II",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "珠光模糊",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "电光",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "空间旋转",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "空间旋转_II",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "空间旋转_III",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "穿越",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "穿越_II",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "立体旋转",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "立方旋转",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "竖向拉伸",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "胶片定格",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "胶片闪光",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "色散波纹",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "草图转场",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "蓝光扫描",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "虹光旋入",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "融化",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "融化_II",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "迷幻波纹",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "迷幻频闪",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "长曝光",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "闪光灯",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "闪动光斑_II",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "闪屏故障",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "震动_II",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "马赛克III",
+   "dur_s": 1.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "圣诞光斑",
+   "dur_s": 1.03,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "圣诞光斑II",
+   "dur_s": 1.03,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "往上翻页",
+   "dur_s": 1.04,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "便利贴",
+   "dur_s": 1.1,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "方片翻转",
+   "dur_s": 1.1,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "时光穿梭",
+   "dur_s": 1.1,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "水滴_III",
+   "dur_s": 1.1,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "聚光灯",
+   "dur_s": 1.1,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "震动缩小",
+   "dur_s": 1.1,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "波光粼粼",
+   "dur_s": 1.167,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "电流",
+   "dur_s": 1.167,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "模糊细闪",
+   "dur_s": 1.17,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "前后对比",
+   "dur_s": 1.2,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "撕纸掉落",
+   "dur_s": 1.2,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "旋转模糊",
+   "dur_s": 1.2,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "模糊缩小",
+   "dur_s": 1.2,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "横条挤压",
+   "dur_s": 1.2,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "空间翻转",
+   "dur_s": 1.2,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "空间翻转_II",
+   "dur_s": 1.2,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "翻转冲屏",
+   "dur_s": 1.2,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "重叠上滑",
+   "dur_s": 1.2,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "向下抖动",
+   "dur_s": 1.3,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "摇晃震动",
+   "dur_s": 1.3,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "放大左移",
+   "dur_s": 1.3,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "星光炸开",
+   "dur_s": 1.3,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "电光_II",
+   "dur_s": 1.3,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "纵向滑动",
+   "dur_s": 1.33,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "胶片切闪",
+   "dur_s": 1.33,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "鱼眼_III",
+   "dur_s": 1.333,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "烟雾弹",
+   "dur_s": 1.4,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "菱格翻转",
+   "dur_s": 1.45,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "炫光扫描",
+   "dur_s": 1.467,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "圣诞礼盒",
+   "dur_s": 1.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "多层环形",
+   "dur_s": 1.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "彩色滑片",
+   "dur_s": 1.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "微抖动",
+   "dur_s": 1.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "扭转弹动",
+   "dur_s": 1.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "无缝撕裂",
+   "dur_s": 1.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "星光",
+   "dur_s": 1.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "涂鸦放大",
+   "dur_s": 1.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "滑块拼贴",
+   "dur_s": 1.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "爱心冲击",
+   "dur_s": 1.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "爱心软糖",
+   "dur_s": 1.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "红包雨",
+   "dur_s": 1.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "金币祝福",
+   "dur_s": 1.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "钱兔无量",
+   "dur_s": 1.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "顺时针三角",
+   "dur_s": 1.5,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "横向滑动",
+   "dur_s": 1.53,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "环回推近",
+   "dur_s": 1.533,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "射灯",
+   "dur_s": 1.6,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "新篇章_II",
+   "dur_s": 1.6,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "无限穿越_I",
+   "dur_s": 1.6,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "无限穿越_II",
+   "dur_s": 1.6,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "翻书转场",
+   "dur_s": 1.6,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "课本转场",
+   "dur_s": 1.6,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "雪雾",
+   "dur_s": 1.7,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "金沙",
+   "dur_s": 1.74,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "旋转穿越",
+   "dur_s": 1.8,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "闪光灯_II",
+   "dur_s": 1.9,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "二次元烟效",
+   "dur_s": 1.92,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "_2024回忆流",
+   "dur_s": 2.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "中心切开",
+   "dur_s": 2.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "倾斜拉开",
+   "dur_s": 2.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "手机屏放大",
+   "dur_s": 2.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "日历转场",
+   "dur_s": 2.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "曝光拉丝",
+   "dur_s": 2.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "樱花飞舞",
+   "dur_s": 2.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "滑动压迫感",
+   "dur_s": 2.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "烟花光斑",
+   "dur_s": 2.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "爱心遮罩",
+   "dur_s": 2.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "畸变回弹",
+   "dur_s": 2.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "相机缩小",
+   "dur_s": 2.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "礼物落下",
+   "dur_s": 2.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "笔迹涂抹",
+   "dur_s": 2.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "胶卷滑动",
+   "dur_s": 2.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "色彩负片",
+   "dur_s": 2.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "赛博马赛克",
+   "dur_s": 2.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "边框切换",
+   "dur_s": 2.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "运镜压缩",
+   "dur_s": 2.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "雨刷转场",
+   "dur_s": 2.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "雪花四散",
+   "dur_s": 2.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "雪花环绕",
+   "dur_s": 2.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "飘雪",
+   "dur_s": 2.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "飘雪_II",
+   "dur_s": 2.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "鸿运四叶草",
+   "dur_s": 2.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "黑板擦除",
+   "dur_s": 2.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "雪花叠化",
+   "dur_s": 3.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "向上波动",
+   "dur_s": 5.0,
+   "overlap": true,
+   "vip": true
+  },
+  {
+   "name": "向左波动",
+   "dur_s": 5.0,
+   "overlap": true,
+   "vip": true
+  }
+ ]
+}

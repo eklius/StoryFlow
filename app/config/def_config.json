@@ -1,0 +1,930 @@
+{
+  "_说明": "系统级配置（两层里的第一层，所有剧共用）：出厂/全频道标准 + 本机密钥与工具路径。也是**新建剧的模板**——建工程时整份复制一份给 workspace/<剧名>/user_config.json（复制时剔除密钥与本机绝对路径）。所以：改这里只影响以后新建的剧，已有的剧保持自己那份快照。GUI 设置页里标为「机器级」的项（密钥、剪映草稿箱、导出器、模型规格、音效素材目录）写这里；其余（台标、字幕样式、出图量、刀长、配音参数、运镜）在剧级页签里改，只作用于当前剧。 密钥不入库：image.api_key 留空，用环境变量 SILVER_IMAGE_API_KEY（本机由 config/set_keys.bat 注入，该文件在 .gitignore 里）或 llm 同名的 SILVER_LLM_API_KEY。",
+  "project": {
+    "_字数规则": "洗稿不设目标字数、不设上限；唯一硬约束是成稿中文字符数 >= 原始故事中文字符数（比原文多就行，不能少）。少于原文会拒绝写定稿，加 --force / GUI 勾「强制」可绕过；原文已先落进 raw/，补几句重跑即可。见 silver_radio/polish.py。",
+    "_旧键说明": "原 target_chars=8500 已于 2026-11-12 移除：那是旧版「8500 字硬指标」的残留，与「洗稿不设字数上限」冲突。all 命令与预览工程已于 2026-11-22 一并删除（一步一条命令），不再有「预演假文稿」这回事；旧的 user_config.json 里若还留着这个键会被忽略，不影响运行。",
+    "_镜数规则": "【2026-11-12 定案】总镜数 = round(配音实测秒数 / 60 * shots_per_minute)，以 state.json 的 voice.duration_s 为准（用户口径：时长以配音为准）。出图数 == 镜数。shot_count 已降级为「没有真实配音时的兜底值」，正常运行不参与。原规划「每镜 8~12 秒」与「全片总秒数 == 配音时长」数学上冲突，已作废；每镜时长由 SRT 真实时间轴给定。",
+    "_出图量标准": "【2026-11-16 用户定案·全局标准】出厂 shots_per_minute = 4.0，即 1 张图约 15 秒；与 edit.motion.max_seg_s = 5.0 配套（15s 一图 ≈ 3 刀）。此后新建的每部剧默认走这个标准，不需要再写剧级覆盖。原出厂值 2（1 图 30s）作废——用户实测 10 分钟片只出 19 张、节奏过稀。要临时改密度，只改剧级 workspace/<剧名>/user_config.json。",
+    "shots_per_minute": 4.0,
+    "shot_count": 80,
+    "canvas_width": 2560,
+    "canvas_height": 1440,
+    "fps": 30,
+    "_画幅说明": "2560x1440 = 16:9 2K。gpt-image-2.6-sunburst-4k 在 size>=2048 时实测稳定输出 2560x1440 / 3840x2160；size 给 1536x864 会掉到 1280x720。"
+  },
+  "llm": {
+    "mode": "agent",
+    "_mode说明": "agent（默认）= 三态落盘：程序把完整 Prompt 落 prompts/，agent 读 Prompt 跑模型，返回原文落 raw/，check 校验后定稿成 script.txt / shots.json。零 key 也能跑通全流程，且可复查、可重放。api/cli = 由程序直接调 OpenAI 兼容 /chat/completions（需填各家原生 key），落盘与校验与 agent 模式完全相同。",
+    "_落盘规则": "每个 LLM 阶段都有三份文件：prompts/01_polish.md（发给模型的完整 Prompt）、raw/01_polish.txt（模型返回原文，先落盘再校验）、script.txt（校验归一化后的定稿，下游只读它）；shots 用 02_shots.md / raw/02_shots.json / shots.json；标注用 03_annotate.md / raw/03_annotate.json / annotations.json。三个阶段共用这一套协议。",
+    "_cli模式": "api 模式只影响 polish / shots：填了各家原生 key 后由程序直调，仍走同一套落盘与校验。没有「一条命令跑完全部阶段」的入口（2026-11-22 移除 all），一步一条命令。",
+    "polish": {
+      "base_url": "https://api.openai.com/v1",
+      "api_key": "",
+      "model": "gpt-4o",
+      "temperature": 0.7,
+      "max_tokens": 16000,
+      "timeout_s": 600
+    },
+    "shots": {
+      "base_url": "https://api.deepseek.com/v1",
+      "api_key": "",
+      "model": "deepseek-chat",
+      "temperature": 0.4,
+      "max_tokens": 16000,
+      "timeout_s": 600
+    },
+    "annotate": {
+      "enabled": true,
+      "model": "gpt-4o",
+      "_说明": "**三态落盘阶段**（与 polish/shots 同一套协议，不走 API）：程序拼 Prompt 落 prompts/03_annotate.md，agent 跑出结果存 raw/03_annotate.json，再 check 落成 annotations.json。这里的 model 只用于提示与记录，不参与任何调用。",
+      "_用途": "标 beat（setup/tension/reveal/release）与 emphasis（0/1/2）。emphasis 只用来给规则层**排序**，运镜/转场/音效的具体参数仍由 edit.py 按规则算——模型不碰 453 个转场枚举，也不碰重叠式补偿那个坑。",
+      "_关闭": "enabled=false 或 annotations.json 不存在时，edit.pick_climax 回退到「按位置等距」的老算法，流程不受影响。",
+      "_手改": "annotations.json 里的数字可以直接改，重跑 S6 即生效；不加 --force 不会被重新标注覆盖。"
+    },
+    "_注意": "默认 agent 模式不需要任何 LLM key：agent 用当前会话的模型读 Prompt、写 raw，程序只做校验。要让程序直调，就在 llm.<阶段> 里填各家原生 base_url / api_key / model。"
+  },
+  "image": {
+    "base_url": "https://api.kunrouai.com/v1",
+    "api_key": "",
+    "model": "gpt-image-2.6-sunburst-4k",
+    "size": "2560x1440",
+    "quality": "high",
+    "n": 1,
+    "concurrency": 10,
+    "_concurrency说明": "同时发几张出图请求，默认 10，可在 GUI 的 S4 出图页直接手改（改完即写 user_config.json）。代码夹在 1~16（images.MAX_CONCURRENCY），防手滑打满站点限流。按本值分批提交，点「停止」最多跑完当前这一批。",
+    "timeout_s": 300,
+    "max_retries": 3,
+    "style_prefix": "Kodak Portra 400 35mm film still, warm nostalgic analog color grading, fine organic film grain, soft halation around highlights, gentle vignette, period-authentic Chinese everyday life, natural available light, cinematic wide 16:9 composition, documentary realism, extremely detailed, no text, no caption, no watermark, no logo, no collage, no split screen. Scene: ",
+    "style_suffix": ". Single continuous cinematic frame, shallow depth of field, muted warm highlights, rich shadow detail.",
+    "_风格前后缀说明": "【2026-11-12 停用】分镜 Prompt 已换回用户规划原版：dalle_prompt 由 LLM 自带一字不差的强制后缀，本地不再拼接 style_prefix/style_suffix，否则会盖掉规划要求的「末尾」。两个键仅保留兼容旧配置，当前不参与分镜出图；final_prompt 直接等于 dalle_prompt。",
+    "required_suffix": ", authentic 1980s Chinese documentary photograph, captured on Kodak Gold 200 35mm film, warm analog color palette, natural soft lighting, visible film grain, cinematic depth of field, photorealistic texture. CRITICAL: Absolutely NO text, NO letters, NO words, NO Chinese characters, NO signage, NO numbers anywhere in the image.",
+    "_required_suffix说明": "用户规划里「必须一字不差拼接在末尾」的原文（去掉展示用的外层引号）。prompts/02_shots.md 里写了同一段带引号的展示文本；shots.parse_llm_shots 用它做硬校验，缺失时本地补齐并计入 warning。",
+    "_实测坑": [
+      "-4k 档必须传 >=2048 的 size，否则实测掉到 1280x720（比 1k 档还小）",
+      "响应里的 size 字段会照抄请求值，不等于真实 PNG 像素；落盘后必须用 PIL 读真实尺寸",
+      "output_format=jpeg/webp/svg 被忽略；多数回 PNG，2026-11-19 实测 213 张里 10 张回 WebP —— 真图片已由 net.ensure_png 自动转成 PNG 落盘（无损转码，只变大不降质）；n=2 静默变 1",
+      "按次计费 ¥0.01/张，与模型/档位/质量/分辨率全部无关；usage.output_tokens 静图恒为 1158"
+    ]
+  },
+  "voice": {
+    "mode": "indextts",
+    "_mode说明": "jianying = 直接读剪映专业版草稿（配音在剪映里用「文本朗读」做的，配音/字幕/时间轴都在草稿里）；existing = 用你已经做好的配音文件；indextts = 调本机 IndexTTS 服务克隆音色合成整段文稿（合成后自动补 voice.srt：逐句合成直接用片段时长，整段/分块合成用 FunASR 对轴）。只要 voice.draft_name 非空，就自动走 jianying，不看 mode。",
+    "draft_name": "",
+    "_draft_name说明": "只写草稿名（不是路径），例如「11月12日」。草稿箱目录来自 jianying.draft_root（设置页「自动识别」写入）。S2 会去 <draft_root>/<draft_name>/draft_content.json 读 180 段配音与字幕，校验通过后导出工程内 voice.srt（S3 用）与 voice.json（S6 用）。全程只读，不改草稿。",
+    "existing_path": "",
+    "srt_path": "",
+    "_srt说明": "剪映导出的 .srt 字幕。填了之后 S2 会校验它与 script.txt 的中文字符逐字一致，再复制成工程内 voice.srt；S3 以字幕 cue 为语义边界按时间聚成 80 镜，并用真实时间轴替代按字数比例猜时长，Prompt 也会带上每镜起止秒数。不填则完全沿用旧的按字符均匀切，行为不变。S2 执行后才会导入工程，只改配置不跑 S2 不会生效。",
+    "chars_per_second": 5.2,
+    "tts_split": "chunk",
+    "_tts_split说明": "indextts 模式的合成粒度。chunk = 按句累加到约 tts_chunk_chars 字一块分别合成再拼接（长文稿最省时间，某块失败可重试；但块内一句话的逗号停顿由模型自己决定，气口可能乱）；clause = 按「呼吸单元」切（句末标点 + 逗号顿号冒号都算边界，每段不超过 tts_clause_chars 字），每段单独合成，段间停顿由我们按标点插入 —— 断句 100% 落在标点上，而且每段时间实测、voice.srt 不需要 FunASR（推荐；代价是请求数变多）；sentence = 一条字幕 cue 一次请求（时间准，但会在逗号处断句、语气最碎，不建议）；whole = 整篇一次请求（IndexTTS 内部按句自动分段，6000 字以上容易漏读/重复/超时）。",
+    "tts_chunk_chars": 300,
+    "_tts_chunk_chars说明": "chunk 模式下单块的目标字数（中文字符）。太大容易触发 IndexTTS 长文不稳定，太小会让块间停顿变密、语气变碎。300 字约 60 秒音频。",
+    "tts_clause_chars": 18,
+    "_tts_clause_chars说明": "clause 模式下单个「呼吸单元」的字数上限（中文）。一段越短，模型越难在字缝里乱换气；越长越省请求。实测《尸女》6211 字：12 → 728 段，18 → 481 段（推荐），24 → 376 段。改小更稳但更慢，改大更省时间但气口风险回升。",
+    "tts_gap_s": 0.35,
+    "_tts_gap_s说明": "合成块之间插入的静音秒数（只对 chunk / sentence 模式有效，whole 模式不插）。0.3~0.5 之间听起来像正常换段停顿；设 0 则块与块直接相接。",
+    "tts_gap_clause_s": 0.18,
+    "_tts_gap_clause_s说明": "clause 模式下「句内标点」（逗号 / 顿号 / 冒号）处的停顿秒数。与 tts_gap_s（句末停顿）分开配：句内要短（0.15~0.22，听感是一口气换气），句末要长（0.3~0.5，听感是一句话说完）。配合 tts_trim_silence 才有意义——不裁头尾静音的话，每片自带 0.5 秒空白，再短的停顿也会被拉长。",
+    "tts_trim_silence": true,
+    "_tts_trim_silence说明": "拼接前是否裁掉每片音频的头尾静音（保留 0.03s / 0.05s 余量）。IndexTTS 每片输出自带 0.22~0.30s 头静音 + 0.23~0.45s 尾静音，不裁就拼 → 每个段边界凭空多出 0.5~0.7 秒死静音，切得越细越明显（实测逐句模式凭空多了 122 秒）。除非你要保留模型自己的起止留白，否则别关。",
+    "tts_mute_pauses": true,
+    "_tts_mute_pauses说明": "拼成整段后，是否把句间停顿里的残留噪声静音（只压幅度、时长一个样本不变，字幕时间轴不受影响）。IndexTTS 零样本克隆会把参考音频的房间低频一起学过来，每处停顿都漏出 -50 dB 左右的嗡嗡声；实测噪声 rms 100~130、最软的真语音帧 400 以上，用幅度门限（-42 dB 进 / -38 dB 出、最短 150ms）能干净切开。关掉就照原样保留。",
+    "tts_speed": 1.0,
+    "_tts_speed说明": "成片语速倍率。1.0 = IndexTTS 原始语速；1.1 = 快 10%（全片时长约缩到 91%）；0.9 = 慢 10%。在整段拼好后用 ffmpeg atempo 变速，音高不变、音色不变，只是把音节压紧；0.7~1.5 之间听不出处理痕迹，越接近 1 越自然。改这个值不需要重新合成（51 个分块照旧复用），只需重跑 S2 重拼一次、再在 S3 点「按新字幕重算时间轴」—— 因为全片总时长变了，分镜边界必须重算。GUI 在 S2 页「语速」框里改。",
+    "loudness_target": -16,
+    "_loudness_target说明": "配音整段的响度目标（LUFS）。IndexTTS 原始输出实测 -21.4 LUFS，比 YouTube 的归一化基准 -14 低 7.4 dB，第一反应就是「声音太小」。默认 -16 = 口播/旁白的常规值，手机外放够响又能保住起伏；想彻底对齐平台可写 -14（真峰值会被 alimiter 限到 -1.5 dBTP，代价是爆破音瞬态削得更多）；写 0 关闭。语义：缺键或 null 都按 -16 处理，只有显式 0 才是关。在 S2 整段拼好之后统一做，只改幅度不改时长，所以字幕时间轴一个数不动。⚠ 归一化已经在源头做完，剪映里配音轨音量保持 100% 别手工拉——剪映的音量是纯线性倍数、没有限幅器，推 5 dB 就会把峰值顶过 0 dBFS 硬削裂。已有工程想补做（不想重跑 50 分钟配音）用 `python -m silver_radio loudnorm <剧名> --redraft`。",
+    "srt_from_asr": true,
+    "_srt_from_asr说明": "整段 / 分块合成后，是否调 FunASR（voice.asr）把逐字时间对回 script.txt，生成 voice.srt。关掉就按字数比例分时（语义边界仍对，时间不准）。逐句合成（tts_split=sentence）不需要它，时间直接来自音频。",
+    "srt_asr_mode": "slice",
+    "_srt_asr_mode说明": "对轴方式。slice = 把成片音频按 asr_slice_s 切片分别识别（推荐，每片起点是硬锚点，片内误差 ±0.3s，长音频不会跨片累积）；block = 按 TTS 合成块逐块识别（只在刚合成完的同一个进程里可用）；whole = 整段一次识别 —— 32 分钟级的音频时间戳会漂到 ±6 秒（实测字幕整片平均提前 2.5 秒上屏），只当兜底。",
+    "asr_slice_s": 30,
+    "_asr_slice_s说明": "slice 模式单片秒数。paraformer 在一分钟以内最准，但实测 30 秒比 60 秒更稳：本片 1926s 切 30 秒、与剪映「识别字幕」比对，|误差|>1s 的字占 0~6%（60 秒时是 9~18%）。切更碎会让片边界截断词的概率略升，30~60 是可用区间。",
+    "cue_max_chars": 14,
+    "_cue_max_chars说明": "一条字幕 cue 的中文字数上限，超过就在逗号处再切（还是超长就硬切）。**建议与 video.subtitle_max_chars（屏上一行多少字）保持一致**：cue 与显示行一一对应时，字幕上屏时刻就完全由真实配音时间决定；cue 比显示行宽时会退化成「按字数把这条 cue 的时间摊到几行上」，一句里语速不均就会偏 0.3~1 秒。24 字是旧默认（一 cue 塞 2~3 个气口），现改 14。",
+    "cue_min_chars": 6,
+    "_cue_min_chars说明": "一条 cue 的中文字数下限，太短的句子会与下一句合并（合并后不超 cue_max_chars）。避免「惨。」这种两个字单独成为一条字幕。",
+    "asr": {
+      "host": "127.0.0.1",
+      "port": 7860,
+      "path": "/asr",
+      "timeout_s": 1800,
+      "min_match": 0.85,
+      "_min_match说明": "FunASR 转写结果与 script.txt 的字符匹配率下限。低于它就判定「音频与文稿不是同一份」（或 TTS 漏读一大段），放弃这份 srt、退回按字数比例分时，并在 voice.warnings 里写明原因。默认 0.85。"
+    },
+    "indextts": {
+      "host": "127.0.0.1",
+      "port": 8081,
+      "health_path": "/health",
+      "synthesize_endpoint": "/tts",
+      "reference_audio": "D:/mywork/Tools/indextts/reference_audio/老年国保.wav",
+      "_reference_audio说明": "出厂默认指向本机的「老年国保」：D:/mywork/Tools/indextts/reference_audio/老年国保.wav。这是本机绝对路径 —— 换机器、或把 workspace/ 拷给别人时它不存在，那时在 S2 页「配音人」下拉里重选一个即可（下拉列的是 reference_dir 里的音频）。IndexTTS 是零样本克隆，音色 100% 由这段 3~10 秒参考音频决定：单一说话人、无噪音、无背景音乐。",
+      "reference_dir": "",
+      "_reference_dir说明": "参考音频所在目录（「配音人」下拉就列这里面的音频）。留空时依次尝试：当前 reference_audio 的上级目录 → D:/mywork/Tools/indextts/reference_audio。IndexTTS 是零样本克隆，没有内置发言人，音色完全由这段 3~10 秒参考音频决定：要求单一说话人、无噪音、无背景音乐。",
+      "allowed_voices": [
+        "老年国保.wav",
+        "老年女1号.WAV"
+      ],
+      "_allowed_voices说明": "【赛道音色白名单·2026-11-23】配音人下拉只列这几个文件（写文件名不写路径，大小写不敏感）。出厂填的是银发赛道两个：老年国保（男）、老年女1号（女）。规则：① 非空 → 下拉只列白名单里的音频，「其他暂时不需要」的不会冒出来；② 空数组或删掉这个键 → 不限制，恢复成列出 reference_dir 里全部音频（老机器/换赛道时用）。③ 白名单只约束「能选什么」，不掩盖「当前在用谁」：某部剧的 reference_audio 若不在白名单，下拉顶部仍会单独列出它并标注「不在白名单」，S2 照旧按它合成，不会因为改白名单把老剧的音色弄丢。④ 改这里只影响以后新建的剧（老剧有自己的 user_config 快照），要让老剧也收敛就在该剧的 user_config.json 里加同名键。⑤ 音色不是审美偏好：银发赛道全程第一人称，主角是女性就用老年女1号、男性就用老年国保（10 篇矩阵里 9 篇女性主角、1 篇男性，另第 7 篇「93 岁老人」性别未标）。新建工程时会强制二选一（见 gui/app.py::_ask_voice_for_new_project），取消即不建工程，避免默认吃男声。",
+      "voice_speed": {
+        "老年国保.wav": 1.1,
+        "老年女1号.WAV": 1.0
+      },
+      "_voice_speed说明": "【音色 → 语速倍率·唯一口径·2026-11-23 用户定案】这张表**压过** voice.tts_speed：voice.py::effective_speed() 先按当前 reference_audio 查这里，查到了就用表里的值，查不到才退回 voice.tts_speed。所以想改某个音色的语速，只改这一处，不要再去动 tts_speed，也不要问。已定：老年国保 1.1（原速偏拖，压到 1.1 才顺）；老年女1号 1.0（原速正好，再快就赶）。实测语速见 reference_audio/voices_speed.json：男 3.03 字/秒、女 3.27 字/秒。effect 举例：10,000 字女声 ×1.0 ≈ 51 分钟，男声 ×1.1 ≈ 50 分钟。S2 页的「语速」框在该音色有映射时会被置灰，改它不生效（防两处口径打架）。",
+      "infer_mode": "快速推理",
+      "_infer_mode说明": "普通推理 = 逐句采样，音质最好（实测 RTF 1.75，562 秒成片约合成 16 分钟）；快速推理 = 一次 forward 塞 sentences_bucket_max_size 句，快 2.8 倍（RTF 0.64，约 6 分钟），音质略降。出厂默认快速推理；要更好音质把 S2 页「配音方案」切回「标准 · 普通推理」。",
+      "sentences_bucket_max_size": 4,
+      "_sentences_bucket_max_size说明": "快速推理时一次 forward 塞几句（出厂 4）。只在 infer_mode=快速推理 时生效；调大更快，但句与句之间语气更容易糊在一起；调小更稳，推理次数变多。",
+      "num_beams": 1,
+      "_num_beams说明": "束搜索宽度（出厂 1 = 贪心解码，最快）。调大音质略好，耗时近似线性增加；配音这种长文本一般保持 1。",
+      "timeout_s": 900,
+      "_timeout_s说明": "单次 /tts 请求的等待秒数。出厂 900（配合快速推理档）：一块约 300 字、60 秒左右音频，900 秒足够留出 10 倍余量；整篇一次（whole）要按十几分钟音频留余量，建议 1800 以上。",
+      "max_text_tokens_per_sentence": 120,
+      "_max_text_tokens_per_sentence说明": "IndexTTS 把长文本内部按句分段的 token 上限（服务端默认 120，范围 10~500）。调大 → 单次上下文更长、语气更连贯；过大容易重复或崩。它与「一次请求发多少字」（tts_chunk_chars）是两层：本项管模型内部怎么分段，tts_chunk_chars 管我们发几次请求。默认 120 不动，报「语气断」时再试 160~200。"
+    }
+  },
+  "video": {
+    "transition": "叠化",
+    "transition_s": 1.5,
+    "zoom_from": 1.0,
+    "zoom_to": 1.04,
+    "subtitle_size": 16.0,
+    "_subtitle_size说明": "**兜底字号**：草稿优先读 subtitle_font_size；只有老 edit_plan 缺 font_size 时才退回这个值（字号 = 这个值 × 6 × 画高/1080）。别改错。",
+    "subtitle_color": [
+      1.0,
+      0.8705882430076599,
+      0.0
+    ],
+    "_subtitle_color说明": "字幕填充色（RGB 0~1）。【2026-11-16 起出厂 #FFDE00 明黄】（2026-11-14 用户在剪映里手调后反读定案）；原出厂纯白已作废。两条草稿分支（新建 / 模板）都读这一项。",
+    "subtitle_bold": true,
+    "subtitle_align": 1,
+    "subtitle_border_width": 40.0,
+    "_subtitle_border_width说明": "**新建草稿分支**的字号描边宽度，走 SDK 的 TextBorder（ASS 像素口径，40 → 草稿里归一化 0.08）。模板分支不看它，看 subtitle_stroke_width。",
+    "subtitle_stroke_width": 0.08,
+    "_subtitle_stroke_width说明": "**模板草稿分支**的字幕描边宽度（归一化），默认取模板母版 0.06；2026-11-16 起出厂 0.08，与 subtitle_border_width=40 换算后一致。与 subtitle_border_width（SDK/ASS 像素值）不是一套。",
+    "subtitle_transform_y": -0.5548,
+    "_subtitle_transform_y说明": "字幕垂直位置，单位=半个画布高，0 居中、-1 贴底、+1 贴顶。【2026-11-16 起出厂 -0.5548】（2026-11-14 用户手调定案）；原出厂贴底值 -0.7719 已作废。两条草稿分支都读它。",
+    "subtitle_font_size": 10.0,
+    "_subtitle_font_size说明": "草稿字幕字号。【2026-11-23 起出厂 10.0】（用户在剪映里定 10 号字），历史：2026-11-16 出厂 8.0（2026-11-14 手调定案），原出厂 5.85（模板母版值）作废。**新建与模板两条草稿分支都读这一项**（新建分支 2026-11-16 前误读 subtitle_size=16.0，已修）。写两处：content.styles[].size 与素材 font_size。",
+    "subtitle_max_chars": 16,
+    "subtitle_strip_punct": true,
+    "subtitle_variant": "zh-Hant-TW",
+    "_subtitle_variant": "字幕字形：zh-Hans=简体（默认）/ zh-Hant-TW=台湾正体（给台湾观众看时用）。只转**字幕显示文本**，script.txt 一个字不碰，配音读音不变；转换发生在切行之前，所以 16 字上限、每条时长、剪映 styles[].range 都按繁体字数算。需要 opencc-python-reimplemented（pyproject 的 zh 附加依赖），没装会自动退回简体、并在字幕 stats 里留一条补装提示。改完要重跑 S5 出计划、再跑 S6 出草稿。",
+    "bgm_db": -26.0,
+    "bgm_path": "",
+    "bgm_loop": true,
+    "_换算": "剪映 volume 是线性幅度，-26dB => 10^(-26/20) = 0.0501。",
+    "_叠化补偿": "剪映的叠化是重叠转场，会吃掉相邻片段各 1.5s。本项目默认把每段素材时长 = 字幕时长 + 1.5s（末段不加），使叠化后净显示时长仍等于字幕时长，配音轨才不会音画错位。"
+  },
+  "logo": {
+    "_说明": "全片台标水印。S6 在草稿最顶层铺一段静态图贯穿全片（模板分支叫 V4 台标，新建分支同样插在所有视频轨之后、字幕轨之前）。【2026-11-16 起出厂启用】「瓦舍 WASHE」浅金标，左上角；原出厂 enabled=false 已作废（新剧默认带台标）。",
+    "_素材要求": "启用时必须是抠掉背景的透明 PNG（现成素材：`assets/瓦舍台标_WASHE.png`）。",
+    "_位置说明": "不写 transform_x/transform_y 时，导出器按 margin_x_px / margin_top_px 反推左上角；写了就优先用 transform（1.0 = 半个画布，x 正向右、y 正向上）。",
+    "enabled": true,
+    "path": "assets/瓦舍台标_WASHE.png",
+    "bright_path": "",
+    "_bright_path说明": "已停用（2026-11-14）。留空 = 全片只用 path 一个素材，edit.py 不再生成 logo.segments。",
+    "bright_luma_threshold": 115,
+    "blend": "screen",
+    "_blend": "2026-11-14 起按用户要求用滤色（Screen）：导出器写 MixModeType.滤色。素材透明区 RGB 已归零，纯黑是滤色恒等元，不会出方块。要颜色最准可改回 normal 再导一次草稿。",
+    "scale": 0.130612245,
+    "_scale": "素材 1313×735，scale=0.130612 → 显示 171×96px（占 2560 画宽 6.7%）。改这个数必须一起重算 transform_x/y，见 _transform。",
+    "opacity": 1.0,
+    "transform_x": -0.814260204,
+    "transform_y": 0.797222222,
+    "_transform": "**优先于 margin**。剪映 clip.transform 归一化值（1.0 = 半个画布），x 正数向右、y 正数向上。左上角由「显示 171×96 + 左边距 152 / 上边距 98」反算：tx = -1+(2·mx+dw)/cw = -0.81426、ty = 1-(2·my+dh)/ch = 0.79722，中心 (238,146)。",
+    "margin_x_px": 152,
+    "margin_top_px": 98,
+    "_margin": "距画面左边缘 / 上边缘的像素（按 2560×1440 画布）。删掉 transform_* 两个键时用这两个值反推，两条路径结果一致。",
+    "_corner": "top-left（2026-11-14 起；之前是 top-right）"
+  },
+  "edit": {
+    "_说明": "自动剪辑决策（silver_radio/edit.py）。这一节决定「怎么剪」：每镜切几段、走什么运镜、挂什么转场、鼓声风声落在哪。改完重跑 S6-a 草稿即生效。计划会落成 workspace/<剧>/edit_plan.json，可先看再生成草稿。",
+    "_验证": "运镜/转场/音效在 pyJianYingDraft 0.3.1 上均已实测（见 D:/mywork/Tools/jianying/pyJianYingDraft_能力实测报告.md 第六、十、十二、十八节）。唯一做不到的是 3D 视差（剪映「玩法」面板能力，SDK 无枚举）。",
+    "motion": {
+      "enabled": true,
+      "_spec": "Spec v1.0（2026-11-13 按用户要求实现）。坐标 x/y 用「画幅比例」：0.05 = 5% 画宽；代码里乘 2 换成 pyJianYingDraft 的单位（1.0 = 半个画布）。y 正方向按剪映约定（上移为正）——spec 没定义符号，所以 DOWN / T2B 这两个 profile 的 y 端点与 spec 字面数值相反，语义与名字一致。",
+      "easing": "sine",
+      "ease_points": 5,
+      "_easing说明": "sine = 极平缓正弦缓入缓出 f(u)=0.5-0.5cos(πu)，用 5 个线性关键帧近似（库只支持线性插值）。linear = 匀速。",
+      "max_scale": 1.24,
+      "max_seg_s": 5.0,
+      "_max_seg_s说明": "【2026-11-16 起出厂 5.0】每刀标准时长。与 project.shots_per_minute = 4.0 配套：60/4 = 15s 一图，15/5 = 3 刀一图。原出厂 10.0（Spec 单镜 T=10s）会让 15s 的图只切 1~2 刀，节奏过静，已换代。实际刀数会因 cue 边界在 1~6 间浮动。",
+      "tempo": {
+        "enabled": true,
+        "_说明": "逐刀变速。2026-11-22 用户口径：「画面不能停止，要不停运镜，有快有慢」。enabled=true 时按 speeds 序列逐刀循环取倍率（只缩放该刀的运镜**增量**，不改变镜头朝哪走）；seg_jitter 让刀长也不均等。两者都只改「刀内」的节奏，镜边界、字幕、配音一律不受影响。",
+        "speeds": [
+          0.7,
+          1.4,
+          0.9,
+          1.2,
+          0.75,
+          1.35
+        ],
+        "_speeds说明": "倍率循环序列。相邻两刀不同档才有「快慢」对比。出厂 0.7–1.4：实测（65 镜 807 段）段速率 p90 从 0.025 抬到 0.030、峰值 0.035→0.058，肉眼能看出推拉的呼吸；再保守（0.85–1.3）只有 15% 差，等于没有。上限别过 1.5：1.45 倍推近在 5 秒里走 17% 画幅，会像手抖。设 enabled=false 即回到全片 ×1.0。",
+        "seg_jitter": 0.3,
+        "_seg_jitter说明": "刀长浮动比例。0.3 = 5 秒基准变成 3.5~6.5 秒（权重 1±j 交替），全片不再每 5.0 秒准时换机位。0 = 均分（老行为）。上限 0.45：再大就会出现 <3 秒的碎刀，一张图切得密反而像抽帧。"
+      },
+      "profiles": {
+        "SLOW_ZOOM_IN": {
+          "label": "平缓推进",
+          "s": [
+            1.0,
+            1.12
+          ],
+          "x": [
+            0.0,
+            0.0
+          ],
+          "y": [
+            0.0,
+            0.0
+          ],
+          "r": [
+            0.0,
+            0.0
+          ]
+        },
+        "SLOW_ZOOM_OUT": {
+          "label": "平缓拉远",
+          "s": [
+            1.12,
+            1.0
+          ],
+          "x": [
+            0.0,
+            0.0
+          ],
+          "y": [
+            0.0,
+            0.0
+          ],
+          "r": [
+            0.0,
+            0.0
+          ]
+        },
+        "PAN_HORIZONTAL_L2R": {
+          "label": "水平慢摇 左→右",
+          "s": [
+            1.26,
+            1.26
+          ],
+          "x": [
+            -0.055,
+            0.055
+          ],
+          "y": [
+            0.0,
+            0.0
+          ],
+          "r": [
+            0.0,
+            0.0
+          ]
+        },
+        "PAN_HORIZONTAL_R2L": {
+          "label": "水平慢摇 右→左",
+          "s": [
+            1.26,
+            1.26
+          ],
+          "x": [
+            0.055,
+            -0.055
+          ],
+          "y": [
+            0.0,
+            0.0
+          ],
+          "r": [
+            0.0,
+            0.0
+          ]
+        },
+        "DIAGONAL_DRIFT_DOWN_RIGHT": {
+          "label": "对角漂移 右下",
+          "s": [
+            1.26,
+            1.26
+          ],
+          "x": [
+            -0.045,
+            0.045
+          ],
+          "y": [
+            0.038,
+            -0.038
+          ],
+          "r": [
+            0.0,
+            0.0
+          ]
+        },
+        "DIAGONAL_DRIFT_UP_RIGHT": {
+          "label": "对角漂移 右上",
+          "s": [
+            1.26,
+            1.26
+          ],
+          "x": [
+            -0.045,
+            0.045
+          ],
+          "y": [
+            -0.038,
+            0.038
+          ],
+          "r": [
+            0.0,
+            0.0
+          ]
+        },
+        "TILT_VERTICAL_T2B": {
+          "label": "纵向缓俯 上→下",
+          "s": [
+            1.26,
+            1.26
+          ],
+          "x": [
+            0.0,
+            0.0
+          ],
+          "y": [
+            0.052,
+            -0.052
+          ],
+          "r": [
+            0.0,
+            0.0
+          ]
+        },
+        "SUBTLE_DUTCH_TILT": {
+          "label": "心理失衡微倾角",
+          "s": [
+            1.06,
+            1.14
+          ],
+          "x": [
+            0.0,
+            0.0
+          ],
+          "y": [
+            0.0,
+            0.0
+          ],
+          "r": [
+            0.0,
+            3.2
+          ]
+        },
+        "JUMP_CUT_INSPECT": {
+          "label": "原位两段式硬切特写",
+          "s": [
+            1.0,
+            1.02
+          ],
+          "x": [
+            0.0,
+            0.0
+          ],
+          "y": [
+            0.0,
+            0.0
+          ],
+          "r": [
+            0.0,
+            0.0
+          ]
+        },
+        "DIP_TO_BLACK": {
+          "label": "黑场呼吸",
+          "s": [
+            1.0,
+            1.04
+          ],
+          "x": [
+            0.0,
+            0.0
+          ],
+          "y": [
+            0.0,
+            0.0
+          ],
+          "r": [
+            0.0,
+            0.0
+          ]
+        },
+        "TILT_VERTICAL_B2T": {
+          "label": "纵向缓仰 下→上",
+          "s": [
+            1.26,
+            1.26
+          ],
+          "x": [
+            0.0,
+            0.0
+          ],
+          "y": [
+            -0.052,
+            0.052
+          ],
+          "r": [
+            0.0,
+            0.0
+          ]
+        },
+        "HOLD_STILL": {
+          "s": [
+            1.0,
+            1.09
+          ],
+          "x": [
+            0.0,
+            0.0
+          ],
+          "y": [
+            0.01,
+            -0.01
+          ],
+          "r": [
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "_新增说明": "TILT_VERTICAL_B2T 与 HOLD_STILL 是为「LLM 按文稿给运镜意图」补的：原来 8 个方向里缺「下→上」和「完全不动」。B2T 的 y 端点与 T2B 相反，语义与名字一致。HOLD_STILL 的 s 恒为 1.0，不参与 max_scale 夹紧。",
+      "intent": {
+        "_说明": "LLM 在标注里只输出意图词（motion 字段），这里映射到具体 profile。换 profile 库或调幅度只改这张表，不用重跑标注。",
+        "_取值": "只能在下面这些 key 里选；写别的词会被当作没标注，退回 scheduler 规则分配。",
+        "push_in": {
+          "label": "推进，向主体逼近",
+          "profile": "SLOW_ZOOM_IN",
+          "when": "压迫感累积、盯着某物、情绪收窄、想让观众凑近看"
+        },
+        "pull_out": {
+          "label": "拉远，抽离",
+          "profile": "SLOW_ZOOM_OUT",
+          "when": "真相揭开后的无力、孤立感、交代环境全貌、段落收尾"
+        },
+        "pan_lr": {
+          "label": "横移 左→右",
+          "profile": "PAN_HORIZONTAL_L2R",
+          "when": "扫视空间、跟随视线从左到右、展示一排东西"
+        },
+        "pan_rl": {
+          "label": "横移 右→左",
+          "profile": "PAN_HORIZONTAL_R2L",
+          "when": "回溯、回头、把注意力从右带回左边的主体"
+        },
+        "tilt_down": {
+          "label": "俯摇 上→下",
+          "profile": "TILT_VERTICAL_T2B",
+          "when": "从脸看到脚、从屋顶看到地面、坠落感、打量"
+        },
+        "tilt_up": {
+          "label": "仰摇 下→上",
+          "profile": "TILT_VERTICAL_B2T",
+          "when": "从脚看到脸、抬头看高处、压迫感升起、仰望"
+        },
+        "drift_down": {
+          "label": "斜向下漂",
+          "profile": "DIAGONAL_DRIFT_DOWN_RIGHT",
+          "when": "下沉、无力、时间流逝、画面没有明确焦点"
+        },
+        "drift_up": {
+          "label": "斜向上漂",
+          "profile": "DIAGONAL_DRIFT_UP_RIGHT",
+          "when": "升起、回忆上浮、希望、离开地面"
+        },
+        "dutch": {
+          "label": "微倾角",
+          "profile": "SUBTLE_DUTCH_TILT",
+          "when": "心理失衡、不安、场面失控。**全片不宜多用**，倾斜会让老人觉得画面歪了"
+        },
+        "still": {
+          "label": "完全静止",
+          "profile": "HOLD_STILL",
+          "when": "让人凝视的一瞬、极静的恐怖、爆点前的屏息。宁可不动也不乱动时用它"
+        }
+      },
+      "_pan系数说明": "spec 写平移底噪 s=1.05，但平移 ±2.5% 画宽时 1.05 只剩 2.5% 单侧余量，等于零安全边界，取整/插值就会露黑边。这里统一抬到 1.06（单侧 3%）留 0.5% 余量。",
+      "scheduler": {
+        "cruise": [
+          "SLOW_ZOOM_IN",
+          "SLOW_ZOOM_OUT",
+          "PAN_HORIZONTAL_L2R",
+          "PAN_HORIZONTAL_R2L"
+        ],
+        "dynamic": [
+          "DIAGONAL_DRIFT_DOWN_RIGHT",
+          "DIAGONAL_DRIFT_UP_RIGHT",
+          "TILT_VERTICAL_T2B",
+          "SUBTLE_DUTCH_TILT"
+        ],
+        "dynamic_every": 3,
+        "no_repeat": true,
+        "seed": "silver-radio"
+      },
+      "_scheduler说明": "每 3 刀取 1 刀进 dynamic 组（spec 注释写的 6:4，其伪代码实际是 1/3，这里按伪代码）。随机源 = 固定 seed 的 random.Random，保证同一份 shots.json 每次重跑产出完全一致 —— spec 用的是无种 random，那会让 edit_plan.json 每次不同、无法回滚比对。",
+      "climax_ratio": 0.1,
+      "climax_prefer": [
+        "prop",
+        "character_back"
+      ],
+      "climax_profile": "JUMP_CUT_INSPECT",
+      "chapter_end_profile": "DIP_TO_BLACK",
+      "jump_cut": {
+        "head_s": [
+          1.0,
+          1.02
+        ],
+        "tail_s": [
+          1.65,
+          1.7
+        ],
+        "tail_x": 0.1,
+        "tail_y": 0.05,
+        "tail_max_s": 5.0,
+        "_tail_max_s说明": "特写段最多 5 秒（Spec 的 10s 镜头里特写占一半）。rate=4.0 起一镜约 15s（旧 rate=2 时代 25~40s），按比例会变 7~10 秒，1.65 倍下源图只剩 1552px，挂太久会糊。",
+        "max_scale": 1.9,
+        "tail_ratio": 1.45,
+        "_tail_ratio说明": "特写段相对全景落点的放大倍率。全景段现在会正常推近（可能到 1.2~1.3），若特写固定 1.65，放大量会掉到 27%，低于 30% 法则、大脑读成『卡了一下』。按 1.45 倍算，1.25 → 1.81 被 max_scale 1.72 兜住，实际 1.25→1.72 = +38%。",
+        "tail_push": 0.08,
+        "_tail_push说明": "特写 5 秒内继续缓推 8%（1.82→1.90），边缘约 60px/5s ≈ 12px/s。用户要求「不可以有静止的画面」。",
+        "_max_scale说明": "特写段缩放上限。1.85 时 2560 源图剩 1384px，只有 5 秒、观众看不出来。1.72 不够用：全景段现在会正常推近到 1.25~1.32，1.72/1.32 只有 +30%，正好卡在 30% 法则边缘。"
+      },
+      "dip_to_black": {
+        "tail_fade_s": 1.0,
+        "hold_s": 0.8,
+        "head_fade_s": 1.0
+      },
+      "chain": {
+        "enabled": true,
+        "_说明": "同图接力（Chain Motion）。一张图被 max_seg_s 切成 3~4 刀时，每刀只贡献**增量**，起点咬死上一刀终点 —— 否则每刀都从 profile 的绝对端点起跑，接缝处画面会突然弹回原点，大脑判定为『播放卡顿』。缓动抬到整条链的尺度，位置和速度同时连续。",
+        "_为什么重要": "2026-11-14 实测旧计划：130 个同图接缝里 122 个（94%）存在回弹跳变（例：shot 3 三刀都从 1.00 推到 1.04，然后瞬间跌回 1.00）。",
+        "max_scale": 1.45,
+        "_max_scale说明": "链内缩放上限，需与 motion.max_scale 同步。",
+        "edge_pad": 0.01,
+        "_edge_pad说明": "平移安全余量（库单位）。安全区是 |x| ≤ scale-1，再让出这 0.01 就是 1.06 倍配 ±0.05 的由来。",
+        "max_rot": 1.5,
+        "_max_rot说明": "链内累计倾角上限（度）。",
+        "jump": {
+          "enabled": false,
+          "_说明": "焦段跃迁（绝招二）：刀数 ≥ min_segs 时，在 at 处硬切到 +35% 放大，让大脑判定『导播换了机位』而不是『卡了』。默认关闭 —— 它本身是可见跳变，先用纯接力把卡顿清零，想要『高级感』再打开。",
+          "min_segs": 4,
+          "at": 0.55,
+          "scale_ratio": 1.35,
+          "max_scale": 1.5,
+          "_max_scale说明": "跃迁后的缩放上限。1.5 倍时 2560 宽源图剩 1707px，短时特写可接受；再高就糊。"
+        },
+        "min_move": {
+          "scale": 0.02,
+          "pos": 0.014,
+          "rot": 0.6
+        },
+        "_min_move说明": "每一刀的最小位移门限（2026-11-14 用户要求「不可以有静止的画面」）。折算后不足此值就沿原方向等比放大到刚好够；四轴全零则补「缓推+轻沉」。scale 单位是缩放倍率（0.02 = 10 秒里推近 2%），pos 是库单位（0.014 ≈ 画幅 0.7%），rot 是度。注意它只是兜底 —— 真正的活动空间由 _plan_chain 的链起点余量给。",
+        "max_frame_scale": 1.3,
+        "_max_frame_scale说明": "构图裁切上限（平移需要的最小放大不超过它）。要比 max_scale 低，给 zoom_out 留下行空间，否则拉远段增量被压成 0、整段静止。"
+      },
+      "speed": 1.0,
+      "_speed说明": "运镜速度倍率，只缩放链内每刀的增量（围绕中点对称扩展，安全区同步放大）。默认 1.0 = 不加速。调大时必须同步放宽 max_frame_scale / chain.max_scale / chain.max_rot，否则增益会被三道上限压回去。",
+      "_ease_points说明": "单段采样点数（含首尾）。时间轴线性，缓动由 Hermite 切线表达；默认 5 点，换向处曲率不足时可提到 7。",
+      "_max_scale说明": "缩放上限。默认 1.24；调大能让平移走得更满，但 2560 源图裁切后剩得少，过高会糊。",
+      "_幅度基准说明": "本文件只提供未定制基线。具体剧的运镜幅度、速度请写该剧 workspace/<剧名>/user_config.json，不要改这里。"
+    },
+    "transition": {
+      "_说明": "转场由 LLM 从下面的 pool 里挑（annotations.json 的 transition_next），程序只认清单里的真名，名字对不上或不在 pool 里就回退到规则。全量 453 种见 assets/catalog/transitions.json，但只开放 pool 这些 —— 其余多为二次元/喜气/花哨效果，和老年向恐怖题材不搭。",
+      "pool": [
+        "叠化",
+        "闪白",
+        "闪黑",
+        "拉远",
+        "推近",
+        "向上",
+        "向下",
+        "向左",
+        "向右",
+        "泛白",
+        "白色烟雾",
+        "黑色烟雾",
+        "故障",
+        "雪花故障",
+        "色差顺时针",
+        "色差逆时针",
+        "漩涡",
+        "中心旋转",
+        "镜像翻转",
+        "水波卷动",
+        "水波向左",
+        "水波向右",
+        "冰雪结晶",
+        "白色墨花",
+        "矩形分割",
+        "模糊",
+        "水墨",
+        "翻页",
+        "百叶窗",
+        "复古放映"
+      ],
+      "_pool说明": "30 个，全部是 vip=false。前 22 个非重叠（不吃时长，零风险）；叠化/模糊/水墨/翻页/百叶窗/复古放映 是重叠式，用于时间流逝或情绪回落。刻意排除：爱心系、红包雨、圣诞、炮竹、冲鸭、动漫系、二次元、可爱系 —— 与题材冲突；弹幕/打板/气泡（4 秒级）也不放，一放就吃掉大段画面。",
+      "normal": "叠化",
+      "normal_s": 1.5,
+      "chapter": "拉远",
+      "chapter_s": 1.0,
+      "chapter_every": 9,
+      "compensate_overlap": true,
+      "_chapter说明": "每 9 镜（约 4 分半）用一次「拉远」当段落换气。高潮进门的「顿挫」改由 climax_in 的 0.25s 闪白承担（2026-11-22 之前是 0ms 硬切，但用户要求每张图之间必须有转场，硬切已全面否决）。",
+      "by_beat": {
+        "_说明": "LLM 没点名转场时的兜底：用下一镜的叙事节拍决定软硬。优先级：高潮进门跳切 > transition_next 点名 > by_beat > chapter > normal。2026-11-22 起三个节拍分成三种花样（原 reveal 也走闪黑，64 个接缝里 39 个闪黑 = 61%，全片一个花样会腻）：tension 闪黑（心跳）、reveal 泛白（真相砸出来那一下是过曝，不是黑屏）、release 拉远（情绪放出去）。没配的节拍（setup 等）落到 normal=叠化。全部非重叠式，不占时长。",
+        "reveal": {
+          "name": "泛白",
+          "dur_s": 0.6
+        },
+        "tension": {
+          "name": "闪黑",
+          "dur_s": 0.5
+        },
+        "release": {
+          "name": "拉远",
+          "dur_s": 1.0
+        }
+      },
+      "_重叠式口径": "453 种里非重叠 54（不占时长）、重叠 399（渲染时吃掉转场时长）。现在 compensate_overlap=true：每处重叠接缝按该转场的默认时长，把**前一镜最后一段**加长，让剪映吃掉之后净显示时长回到配音长度。⚠ 这个补偿押的前提是「剪映加载草稿时会把重叠转场压掉」，若实测发现它不压，全片会多出 stats.compensation_s 那么长的静画——第一次全量出片务必核对总长。",
+      "_时长口径": "转场时长不取 LLM 的话，一律用清单默认值，并按「不超过两侧镜长 40%」夹紧（剪映对超长转场会渲染异常）。改时长只能改 assets/catalog 重导出，或手改 edit_plan.json。",
+      "allow_vip": true,
+      "_allow_vip": "用户有剪映会员。若换到没会员的机器，设 false，程序会把 VIP 转场/场景音剔掉。",
+      "_spec说明": "Spec 3.1 原来是「默认 CROSS_DISSOLVE 1500ms，force_default=true 不再采用标注点名」。2026-11-14 按用户要求改回转场参与决策：force_default=false，LLM 从 pool 里挑，程序只校验名字与白名单。2026-11-22 用户追加硬口径：**每张图之间必须有转场**，于是 JUMP_CUT 进门不再 0ms 硬切，改用 0.25s 闪白（顿挫仍在），标注点名的「硬切」一律否决。",
+      "force_default": false,
+      "force_every_seam": true,
+      "_force_every_seam说明": "true = 除片尾与章节尾（alpha 淡黑）外，每个接缝都必须挂真转场。标注里点名「硬切」会被否决并落回点名/规则链；高潮进门改用下面的 climax_in 短转场。设 false 恢复旧行为（允许 0 帧硬切）。",
+      "climax_in": {
+        "name": "闪白",
+        "dur_s": 0.3
+      },
+      "_climax_in说明": "跳切进门用的短转场。必须是**非重叠式**（闪白/闪黑/拉远等），否则要补偿时长、还会把跳切的顿挫抹成渐隐。0.3s 在 25fps 上是 7 帧，够「闪」一下而不至于晃眼。写 0.3 而不是 0.25 是跟 _clamp_dur 的 0.3 秒下限对齐，免得配的值和计划里的值对不上。"
+    },
+    "sfx": {
+      "_说明": "音效只有一套：pool（工具层 21 条素材），由 S5 标注按文稿选，走 sfx 字段。**2026-11-18 起只开放 pick_rules 里的 5 个标签**（模型填标签、程序换文件名），pool 里其余 16 条仍留着但当白名单外的素材一律作废。boom/wind 是程序合成的底噪与重击，2026-11-14 实测后停用（见 auto），代码留着但默认不跑。",
+      "enabled": true,
+      "auto": false,
+      "_auto说明": "程序自动挂 boom（开场/高潮/每 6 镜的鼓）与 wind（全片风床 + 高潮前渐强）的开关。2026-11-14 用户实测草稿后定为 false：这两套是不看文稿的定时器，会盖住「按文稿加音效」的判断，而且用户从没要求过 wind_loop。要回退改 true 即可，代码与素材都还在。",
+      "force_opener": true,
+      "_force_opener说明": "第 1 镜必须有 opener 组音效（敲铜锣-开场顶头 / 鼓 / 敲鼓）。标注没给就由程序补一条，并替换掉该镜原有的非 opener 音效——开场第一口气不能靠模型记性。",
+      "dir": "D:/mywork/Tools/jianying/音效",
+      "_dir说明": "音效素材库（工具层）。程序按 pool 里的文件名在这个目录取素材，路径不写进 pool，换盘只改这一行。",
+      "index": "D:/mywork/Tools/jianying/音效/音效索引.json",
+      "max_per_shot": 1,
+      "_max_per_shot说明": "一个镜头最多挂一条标注音效。老年向的片子叠两条就吵，而且两条同时起音会糊在一起。",
+      "min_gap_shots": 3,
+      "_min_gap说明": "同一条音效在 N 个镜头内不重复出现，避免听出这是循环素材。",
+      "pick_rules": {
+        "_说明": "给模型看的音效规则（2026-11-18 用户定）。只有这 5 个标签、5 个文件可选，pool 里其余 16 条一律不许选；程序按 file 做白名单，选了别的作废。开场 opener 是单独兜底（force_opener），不受这张表限制，那是频道的固定特色。",
+        "chars_per": [400, 500],
+        "_chars说明": "每 400–500 字最多 1 条。7695 字的稿子约 15–19 条。旧口径是 n_sfx = 镜数 × 0.55（山村 159 镜 → 87 条），等于每 1.8 镜响一次，正是「瞎选」的主因，已废弃。",
+        "rules": [
+          {"tag": "重鼓转折", "file": "鼓.MP3",
+           "when": "真相揭晓、命运重大转折、强力悬念钩子处"},
+          {"tag": "悬疑紧张", "file": "紧张-1.MP3",
+           "when": "察觉不对劲、背后有人算计、危机逼近时"},
+          {"tag": "低沉余音", "file": "叮咚.MP3",
+           "when": "感慨人生无常、悲凉结局、或「数年后」等大时间跨度转场"},
+          {"tag": "灵光顿悟", "file": "蹬-综艺紧张.MP3",
+           "when": "主角想出破局妙计、收到好消息、温情时刻"},
+          {"tag": "物品碎裂", "file": "玻璃碎了.MP3",
+           "when": "仅用于人物气急败坏摔东西、家庭冲突爆发瞬间"}
+        ]
+      },
+      "volume_by_group": {
+        "opener": 0.55,
+        "impact": 0.55,
+        "tension": 0.35,
+        "transition": 0.4,
+        "emotion": 0.42,
+        "ambience": 0.3
+      },
+      "_volume说明": "LLM 只选哪条，音量由组决定。impact/opener 允许压过人声一瞬；tension/ambience 是垫底，绝不能盖住旁白。落点溢出气口时程序再乘 0.85（overlap）/0.9（shot），见 edit.py::_breath_offset。",
+      "boom": "assets/sfx/boom.wav",
+      "wind": "assets/sfx/wind_loop.wav",
+      "boom_len_s": 3.0,
+      "wind_len_s": 60.0,
+      "boom_intro": 0.55,
+      "boom_climax": 0.65,
+      "boom_section": 0.38,
+      "boom_tension": 0.45,
+      "_boom_tension说明": "beat=reveal、但没进高潮名单（emphasis=1）的镜，补一记中鼓。**只给 reveal**：tension 只是「威胁在靠近」，画面里没有事件，每镜都敲鼓等于打节拍器，反而把真爆点抹平。",
+      "boom_every_shots": 6,
+      "wind_bed": 0.14,
+      "wind_swell": 0.34,
+      "wind_swell_lead_s": 3.0,
+      "wind_swell_hold_s": 4.0,
+      "pool": [
+        {
+          "file": "雨滴.MP3",
+          "group": "ambience",
+          "dur_s": 0.862,
+          "use": "安静、孤独、等待；时间流逝；雨景镜头的画面音"
+        },
+        {
+          "file": "沙锤.MP3",
+          "group": "ambience",
+          "dur_s": 1.306,
+          "use": "讲村里日常、闲话的轻节奏垫；悬念前的沙沙铺垫"
+        },
+        {
+          "file": "叮咚.MP3",
+          "group": "ambience",
+          "dur_s": 1.071,
+          "use": "坟地、夜路、老宅的沉重底垫；不祥的体感（不是一击，是持续压）"
+        },
+        {
+          "file": "紧张-悬疑.MP3",
+          "group": "tension",
+          "dur_s": 2.482,
+          "use": "悬疑段落底噪；「有人在暗处看着」的逼近感；揭示前 2-3 秒预热"
+        },
+        {
+          "file": "紧张-1.MP3",
+          "group": "tension",
+          "dur_s": 1.28,
+          "use": "紧张升级：从「有点不对」到「肯定要出事」；脚步靠近、倒计时感"
+        },
+        {
+          "file": "蹬-紧张马上又大事情发生.MP3",
+          "group": "tension",
+          "dur_s": 3.37,
+          "use": "长铺垫：讲到「就在这时…」之前；大反转前 3 秒蓄势；段落级预警"
+        },
+        {
+          "file": "悬疑转场-钩子后加.MP3",
+          "group": "tension",
+          "dur_s": 0.993,
+          "use": "钩子说完切进正片那一下；悬念悬着不揭的过渡；话说到一半停住的气口"
+        },
+        {
+          "file": "惊-反转.MP3",
+          "group": "impact",
+          "dur_s": 0.549,
+          "use": "反转揭晓那一帧；画面突然出现异物、鬼影、尸体；意料之外的台词砸下来"
+        },
+        {
+          "file": "玻璃碎了.MP3",
+          "group": "impact",
+          "dur_s": 0.784,
+          "use": "破裂隐喻：真相碎、信任碎、家散；暴力场面；一句狠话之后的破音"
+        },
+        {
+          "file": "蹬-综艺紧张.MP3",
+          "group": "impact",
+          "dur_s": 0.549,
+          "use": "一句话最后一个字上；镜头猛推/猛切那一帧；「下一秒就出事」的短促提示"
+        },
+        {
+          "file": "综艺咚-钩子后加.MP3",
+          "group": "impact",
+          "dur_s": 1.332,
+          "use": "钩子说完压一记；坏消息落地、判决宣布；「胸口一沉」的体感"
+        },
+        {
+          "file": "转场-风.MP3",
+          "group": "transition",
+          "dur_s": 0.836,
+          "use": "场景切换、时间跳转的那一刀；镜头运动的起手；回忆切现在的过渡"
+        },
+        {
+          "file": "噔噔鼓-转场-钩子后.MP3",
+          "group": "transition",
+          "dur_s": 1.071,
+          "use": "钩子之后的转场重音；段落与段落之间的分隔；三句话三个镜头的节奏垫"
+        },
+        {
+          "file": "情绪-下降.MP3",
+          "group": "emotion",
+          "dur_s": 0.758,
+          "use": "情绪走低：希望落空、日子越过越难；话题从热闹转沉"
+        },
+        {
+          "file": "情绪-疑问.MP3",
+          "group": "emotion",
+          "dur_s": 0.549,
+          "use": "设问句、「这是为什么？」之后；悬念抛出但答案没给；「可她不知道的是…」之前"
+        },
+        {
+          "file": "情绪-囧.MP3",
+          "group": "emotion",
+          "dur_s": 0.758,
+          "use": "尴尬场面、翻车、被人当场戳穿；吐槽式旁白之后；反派的蠢操作"
+        },
+        {
+          "file": "弹簧音.MP3",
+          "group": "emotion",
+          "dur_s": 0.784,
+          "use": "滑稽/荒诞的转折；计划失败、事情弹回来；轻松段落点缀"
+        },
+        {
+          "file": "叮-情绪.MP3",
+          "group": "emotion",
+          "dur_s": 0.392,
+          "use": "字幕/关键词弹出；机灵点；轻量转场提示（比 whoosh 轻）"
+        },
+        {
+          "file": "敲铜锣-开场顶头.MP3",
+          "group": "opener",
+          "dur_s": 2.064,
+          "use": "片头第一帧、标题砸出来那一瞬；章节/大段落开场首镜；当下切回往事的转场点"
+        },
+        {
+          "file": "鼓.MP3",
+          "group": "opener",
+          "dur_s": 2.064,
+          "use": "开场气势铺开；高潮段落的进入点（鼓点滚起来再切）；山雨欲来的段落起手"
+        },
+        {
+          "file": "敲鼓.MP3",
+          "group": "opener",
+          "dur_s": 0.679,
+          "use": "一句话说完的重音落点；揭示性台词的重读字对上鼓点；每 5-6 镜补一记"
+        }
+      ],
+      "_pool说明": "21 条全部来自 D:/mywork/Tools/jianying/音效/，清单与实测参数见同目录 音效索引.json。这里只挑「适合恐怖/悬疑/年代、老年向不吵」的，刻意排除综艺感太强的。音量由程序按 group 定，LLM 不选音量。",
+      "_音量口径": "剪映 volume 是线性倍数（1.0 = 原音量）。配音轨恒为 1.0，风底 0.14 约等于 −17dB 的垫底，鼓声 0.55~0.65 在配音之上但不盖人声。"
+    },
+    "audio": {
+      "_说明": "逐镜给配音加场景音（annotations.json 的 scene_audio，85 选 1）。这些是**加在已有音频片段上的处理**（混响/空间感），不是音效素材——鼓声风声那种样本 SDK 拿不到，见 sfx 段。",
+      "enabled": true,
+      "allow_vip": true,
+      "_切轨说明": "配音只在「场景音变了」的地方切刀，相邻同效果的镜合并成一段。所以 54 镜通常只切出十几段，而不是 54 段。切点都落在镜头边界（= 句子边界）上。"
+    },
+    "atmosphere": {
+      "enabled": true,
+      "_说明": "空气层（浮尘）：全片铺一层叠加素材（V2 轨），滤色混合。这里只放开关和路径 —— 选哪个素材、给多少不透明度、是否按调性分裂，全部在 rules 指向的规则文件里。素材本身的尺寸/亮度/内容时长在工具层索引里，两份文件都不复制彼此的内容。",
+      "index": "D:/mywork/Tools/jianying/模板/模板索引.json",
+      "root": "D:/mywork/Tools/jianying/模板",
+      "rules": "config/atmosphere_rules.json",
+      "mode": "auto",
+      "_mode说明": "auto=测全片分镜图的色温(R/B)，按 rules.dust.select.by_tone 选素材。也可以直接填文件名（如 空气浮尘-暖色.mp4）全片固定用一个，最稳。",
+      "opacity": null,
+      "_opacity说明": "null=按 rules.dust.opacity 算；填数字=临时覆盖全片该值（调试用，不写回规则文件）。"
+    },
+    "light_sweep": {
+      "enabled": true,
+      "_说明": "扫光：一条对角光带，2.8 秒。原来「每张图开头挂一次」，2026-11-18 起改为**只挂 LLM 判定的那几镜**（rules.sweep.triggers=shot_flag）：S3 分镜 Prompt §4.5 让豆包逐镜给 sweep=true/false，只有三类为 true——①有窗户/破庙缝隙的室内大场景（丁达尔窗光）②时间跨度与天气转折（隔天清早、雨停，光扫过＝黑夜翻篇）③户外开阔空镜（远山荒村、枯树林荫小道）。不透明度仍按图片亮度分档（暗场 15~18%、亮场 22~25%），见 rules.sweep.opacity.anchors。想临时全片统一，在这里加 \"opacity\": 0.2；想退回旧口径，加 \"triggers\": [\"every_image\"]。",
+      "index": "D:/mywork/Tools/jianying/模板/模板索引.json",
+      "root": "D:/mywork/Tools/jianying/模板",
+      "rules": "config/atmosphere_rules.json"
+    }
+  },
+  "jianying": {
+    "draft_root": "C:/Users/ekliu/AppData/Local/JianyingPro/User Data/Projects/com.lveditor.draft",
+    "_draft_root说明": "剪映专业版草稿箱目录，形如 C:/Users/<你>/AppData/Local/JianyingPro/User Data/Projects/com.lveditor.draft。在「设置」页点『自动识别剪映草稿目录』会自动填好；S2 与 S6 都从这里按草稿名找草稿。",
+    "exporter_py": "D:/mywork/Tools/jianying/venv/Scripts/python.exe",
+    "exporter_script": "tools/draft_exporter.py",
+    "allow_replace": true,
+    "_草稿模式说明": "配音来自剪映草稿时（state.voice.audio_source=jianying），S6 不再新建草稿，而是把原草稿整目录复制一份（跳过 .backup / Resources / draft.extra / *.bak / *.tmp），在新副本上加「V1 画面」与鼓声/风声轨，配音轨与字幕轨不动；草稿内的素材占位符会改指新目录，所以副本自包含（约等于 generate_resources 的体积，本片 30MB）。为了让画面长恒等于配音长，这一路只允许非重叠转场，重叠接缝会自动降级成 transition.normal。",
+    "draft_allow_overlap": true,
+    "_draft_allow_overlap说明": "Spec 3.1 要求默认叠化 1.5s，而叠化是重叠式转场。true = 草稿模式下照挂不降级；若在剪映里发现画面比配音短（转场真吃了时长），改回 false 让 edit.py 自动降级成闪黑。"
+  },
+  "ffmpeg": {
+    "exe": "ffmpeg",
+    "probe": "ffprobe"
+  },
+  "cost": {
+    "cny_per_image": 0.01
+  },
+  "packaging": {
+    "cover_prefix": "A chilling, award-winning cinematic 1980s Chinese horror documentary movie poster, 16:9 widescreen composition.",
+    "_cover_prefix说明": "缩略图海报的基调首句（英文）。默认 horror（恐怖片调），适合《山村诡事》《尸女》这类灵异题材；写实家庭伦理故事要覆盖成 social realist 之类，否则会被画成鬼气森森。三行字与左右分栏由程序拼，这里只管整张图的品类感。留空 = 用 horror 默认。",
+    "_说明": "YouTube 包装（标题 + 缩略图 + 发布文案）。标题与缩略图**只依赖 script.txt**，与 S2–S6 零耦合；但发布文案里的**章节秒数要靠 voice.srt**（S2 产物）才能算准，所以那一段要等 S2 之后重新「一键生成」才会补上。改这里只影响以后新建的剧（剧级是整份快照）。text_variant 决定标题、封面文案、导语与章节名的字形（程序转换，不靠模型自觉）；style_suffix 是频道视觉识别的固定尾巴（scene 模式与老格式 poster 用）。**缩略图海报的版式不在这里**：固定骨架写死在 silver_radio/packaging.py::_POSTER_TEMPLATE（左半场景 + 右半三行字），LLM 只出三行字与一句 scene；cover_main_min/max 只对老格式 raw 生效。",
+    "audience": "台湾 60 岁以上男性听众。极度偏爱正体中文、传统善恶因果、老辈禁忌、民间大案奇闻、时代沧桑感；极度反感轻浮低幼的网络短视频腔调。老花眼，字必须大而清楚。",
+    "n_titles": 5,
+    "title_min": 18,
+    "title_max": 28,
+    "cover_main_min": 6,
+    "cover_main_max": 8,
+    "text_variant": "zh-Hant-TW",
+    "style_suffix": "authentic 1980s Chinese documentary photograph, captured on Kodak Gold 200 35mm film, warm analog color palette, natural soft lighting, visible film grain, cinematic depth of field, photorealistic 2K resolution.",
+    "hook_min": 40,
+    "hook_max": 160,
+    "chapters_min": 3,
+    "chapters_max": 8,
+    "chapter_gap_min_s": 10,
+    "chapters_header": "🕰️ 本期章節時間軸（Chapters）：",
+    "chapters_pending": "[此處填秒數]",
+    "_chapters_说明": "秒数一律由程序从 voice.srt 的 cue 上取（模型只给章节名 + anchor 锚点句），所以这里没有「每章多少秒」的配置。chapters_min / chapters_max 是条数范围（YouTube 至少要 3 条、第一条必须是 00:00、相邻章节至少相隔 10 秒）；chapters_header / chapters_pending 决定发布文案那两行长什么样。",
+    "image": {
+      "_说明": "缩略图出图参数。size 走 image.* 之外单独一份：4k 档要求 >= 2048，16:9 的 2560x1440 刚好。mode = poster（模型连字一起画，默认） / scene（纯画面留白，改人工叠字时用）。",
+      "size": "2560x1440",
+      "quality": "high",
+      "mode": "poster"
+    }
+  },
+  "shots": {
+    "_说明": "分镜题材口径（S3）。profile 留空 = 走老路径 prompts/02_shots.md（257 行那版，80 年代口径写死在模板里），行为与 2026-11-22 之前完全一致。填了 profile 名才读 prompts/02_shots.base.md（契约层）+ prompts/profiles/<名>.md（题材层）。可选值用 `py -m silver_radio profile` 查。",
+    "_切分口径": "profile 里的 cut_granularity 决定 S3 怎么切：timeline = 程序按配音时长定 N 镜、每镜一段（老行为）；situation = 镜数由模型按情境定、边界落在 voice.srt 的 cue 上（长片用，镜数不再是 shots_per_minute 算出来的那个数）。situation 板不能用 retime 等分重算。",
+    "_shot_range": "situation 专用的镜数区间，留 null = 用 profile 里的默认值；人工验过某部剧的镜数差得多时在这里覆盖（例如 [60, 70]）。timeline 下本键被忽略。",
+    "_batch_size": "分批输出，每批镜数；0 = 不分批（镜数少时一次交）。长片一屏装不下就设 20–25，finalize 会按 shot_id 合并多批，重复/缺号直接报错。",
+    "profile": "",
+    "shot_range": null,
+    "batch_size": 0
+  }
+}

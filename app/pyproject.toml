@@ -1,0 +1,18 @@
+[project]
+name = "silver-radio"
+version = "0.1.0"
+description = "银发电台：原始故事 → 电台文稿（不设字数上限） → N 张 2K 胶片图（N 按配音时长算） → 2560x1440 成片"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+# 出图后校验真实像素（强烈建议装：中转站响应的 size 字段会骗人）
+image = ["Pillow>=10.0"]
+# 剪映草稿生成器（也可直接复用 D:/mywork/Tools/jianying/venv 里的现成环境）
+draft = ["pyJianYingDraft", "pymediainfo"]
+# 字幕转台湾正体（video.subtitle_variant=zh-Hant-TW 时才用）；不装则字幕退回简体，不影响出片
+zh = ["opencc-python-reimplemented>=0.1.7"]
+
+[tool.silver-radio]
+# 本项目刻意不依赖 httpx / pydantic / python-docx：
+# HTTP 走 curl 子进程（本机代理实测最稳），数据校验用标准库 + dataclass。
