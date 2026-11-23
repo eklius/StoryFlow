@@ -6,7 +6,7 @@
 
 用法::
 
-    py git/push.py            # 推送 master 并验证（最常用）
+    py git/push.py            # 推送 main 并验证（最常用）
     py git/push.py status     # 只看状态，不推送
     py git/push.py tag        # 把所有本地标签推到远端
     py git/push.py tag v1.0   # 只推指定标签
@@ -32,8 +32,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent      # 本文件在 <root>/git/push.py
 OWNER = "eklius"
-REPO = "storyflow"
-BRANCH = "master"
+REPO = "StoryFlow"
+BRANCH = "main"
 LABEL = "GitHub"
 
 TOKEN_FILE = Path(__file__).resolve().parent / "token.txt"

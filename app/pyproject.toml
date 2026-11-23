@@ -1,5 +1,5 @@
 [project]
-name = "storyflow"
+name = "StoryFlow"
 version = "0.1.0"
 description = "StoryFlow：成稿 → 配音 → 分镜 → 2K 胶片图 → 运镜/转场/音效 → 剪映草稿"
 requires-python = ">=3.10"
@@ -13,6 +13,6 @@ draft = ["pyJianYingDraft", "pymediainfo"]
 # 字幕转台湾正体（video.subtitle_variant=zh-Hant-TW 时才用）；不装则字幕退回简体，不影响出片
 zh = ["opencc-python-reimplemented>=0.1.7"]
 
-[tool.storyflow]
+[tool.StoryFlow]
 # 本项目刻意不依赖 httpx / pydantic / python-docx：
 # HTTP 走 curl 子进程（本机代理实测最稳），数据校验用标准库 + dataclass。

@@ -17,7 +17,7 @@
 双击 `git/push.bat`，或命令行：
 
 ```bash
-py git/push.py            # 推 master 并验证（最常用）
+py git/push.py            # 推 main 并验证（最常用）
 py git/push.py status     # 只看状态：本地/远端 hash、领先落后、未提交改动
 py git/push.py tag        # 所有本地标签 → 远端
 py git/push.py tag v1.0   # 只推指定标签
@@ -34,7 +34,7 @@ py git/push.py --force-with-lease=<远端hash>   # 远端分叉时带保护强�
 1. 环境变量 `SILVER_GH_TOKEN`
 2. `git/token.txt` 第一行非注释内容
 
-`push.py` 里的 `OWNER` / `REPO` 是常量（`eklius` / `storyflow`），换仓库改这两行。
+`push.py` 里的 `OWNER` / `REPO` 是常量（`eklius` / `StoryFlow`），换仓库改这两行。
 
 > **为什么不写死在 push.py 里**：token 明文写进 `push.py` 并提交
 > （私库，风险可控但仍是坏习惯——历史一旦带上就删不掉）。本工程改成外部文件，
@@ -47,15 +47,15 @@ tokens → 勾 `repo` 权限。
 
 ```bash
 export PATH="/c/Program Files/Git/cmd:/c/Program Files/Git/mingw64/bin:/usr/bin:/bin:$PATH"
-cd /d/mywork/storyflow
+cd /d/mywork/StoryFlow
 
 TOK="$(grep -v '^#' git/token.txt | head -1)"
-URL="https://eklius:$TOK@github.com/eklius/storyflow.git"
+URL="https://eklius:$TOK@github.com/eklius/StoryFlow.git"
 PROXY="http://127.0.0.1:7897"
 G() { git -c credential.helper= -c http.proxy=$PROXY "$@"; }
 
-G push "$URL" master:master
-G ls-remote "$URL" refs/heads/master      # 验证：与 git rev-parse master 相同
+G push "$URL" main:main
+G ls-remote "$URL" refs/heads/main      # 验证：与 git rev-parse main 相同
 ```
 
 ## 踩过的坑（都是实测）
@@ -91,11 +91,11 @@ curl -s --proxy http://127.0.0.1:7897 -H "Authorization: Bearer $TOK" https://ap
 
 ### 坑 4 — `--force-with-lease` 报 `stale info`
 
-即使先 `git fetch` 刷新也报 `! [rejected] master -> master (stale info)`。
+即使先 `git fetch` 刷新也报 `! [rejected] main -> main (stale info)`。
 **解法：显式指定期望的远端 commit**：
 
 ```bash
-git push <url> --force-with-lease=master:<远端hash> master:master
+git push <url> --force-with-lease=main:<远端hash> main:main
 ```
 
 保护仍在（远端被别人改动就拒绝），同时绕过状态比对。
@@ -111,11 +111,11 @@ git config --get-regexp "proxy"
 
 ### 坑 6 — 强推后本地远端引用会消失
 
-`refs/remotes/origin/master` 可能不见，`git update-ref` 在本机不落盘。
+`refs/remotes/origin/main` 可能不见，`git update-ref` 在本机不落盘。
 **解法**：直接写文件（内容 = 纯 hash，无换行）：
 
 ```bash
-printf "%s" "<commit-hash>" > .git/refs/remotes/origin/master
+printf "%s" "<commit-hash>" > .git/refs/remotes/origin/main
 ```
 
 > 这只是本地缓存，不影响推送结果。**验证永远以 `ls-remote` 为准。**
@@ -161,7 +161,7 @@ git ls-files -z | xargs -0 grep -l "sk-\|gho_\|ghp_" 2>/dev/null
   `config/def_config.json` 里的 `image.api_key` 恒为空，运行时由环境变量
   `SILVER_IMAGE_API_KEY` 覆盖。
 - **`git status` 里出现不是你造成的改动时，单独提交或明确告知，不要顺手 `git add -A`**。
-- 分支收敛为单一 `master`，本地与远端一致。
+- 分支收敛为单一 `main`，本地与远端一致。
 
 ## 密钥与隐私（重要）
 
