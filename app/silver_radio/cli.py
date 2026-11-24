@@ -104,7 +104,8 @@ def _run_stage(stage: str, p: Project, args) -> dict:
                   + ("（音色决定）" if src == "indextts.voice_speed" else ""))
         return voice.run(p, dry_run=args.dry_run,
                          srt_override=getattr(args, "srt", "") or "",
-                         draft_override=getattr(args, "draft", "") or "")
+                         draft_override=getattr(args, "draft", "") or "",
+                         force=args.force)
     if stage == "shots":
         return shots.run(p, dry_run=args.dry_run, force=args.force)
     if stage == "images":

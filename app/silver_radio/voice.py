@@ -1710,14 +1710,43 @@ def _jianying_run(project: Project, cfg: dict, draft_name: str, script: str,
             "warnings": dr["warnings"]}
 
 
+def _reject_section_leaks(project: Project, script: str, *, force: bool) -> None:
+    """S2 前置硬闸：稿子里还夹着「第N拍/章」这类标题就拒绝配音（2026-11-24）。
+
+    起因：《房本上的名字》按「拍」分节的 markdown 稿，S1 归一化漏掉了
+    `## 第一拍`，标题被念了 33 秒、还切进了字幕——等 S2 跑完 50 分钟才发现，
+    返工要重配 15 段再重拼，代价极高。同类问题应该在**开口之前**拦住。
+
+    判定用 `polish.section_marks(strict=True)`：只认「句首 + 紧跟分隔符」的，
+    正文里「他第一回合就输了」这类说法不会误伤。确认那几个字真的是台词
+    （比如人物自己数「第一拍」）时，加 `--force` 放行。
+    """
+    if force:
+        return
+    from . import polish          # 局部导入：polish 侧不依赖 voice，但别把两个大模块绑死
+
+    hits = polish.section_marks(script, strict=True)
+    if not hits:
+        return
+    lines = "\n".join(f"  · {mark}   ←  …{ctx}…" for mark, ctx in hits[:6])
+    more = f"\n  （还有 {len(hits) - 6} 处，略）" if len(hits) > 6 else ""
+    raise ValueError(
+        "S2 拦下：script.txt 里还夹着小节标记，直接配音会把标题念出来、还切进字幕。\n"
+        f"{lines}{more}\n"
+        "  这类标记本该由 S1 归一化清掉，说明定稿是在修复前落的。重跑 S1（不花 LLM 钱）：\n"
+        f"    run.bat polish {project.root.name} --original --from <原稿路径>\n"
+        "  确认这些字确实是正文/台词，再在这条命令后加 --force 强行配音。")
+
+
 def run(project: Project, *, dry_run: bool = False, srt_override: str = "",
         draft_override: str = "", log=None, progress=None,
-        cancel=None) -> dict:
+        cancel=None, force: bool = False) -> dict:
     """S2 入口。
 
     log      日志回调（默认 print）；调用方按需传
     progress 进度回调 (done, total, label)；只有 IndexTTS 合成分块会上报
     cancel   停止钩子；命中就停下，配音与状态都不改（旧 voice.wav 原样保留）
+    force    跳过「稿子还夹着小节标记」的硬闸（确认那几个字确实是台词才用）
     """
     log = log or (lambda msg: print(msg, flush=True))
     cfg = load_raw()
@@ -1726,6 +1755,7 @@ def run(project: Project, *, dry_run: bool = False, srt_override: str = "",
     project.require(project.script)
 
     script = project.script.read_text(encoding="utf-8").strip()
+    _reject_section_leaks(project, script, force=force)
     mode = voice.get("mode", "existing")
     draft_name = (draft_override or str(voice.get("draft_name") or "")).strip()
 

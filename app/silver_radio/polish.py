@@ -87,6 +87,30 @@ def shortfall(text: str, min_chars: int) -> int:
     return max(0, min_chars - char_count(text))
 
 
+def section_marks(text: str, *, strict: bool = False) -> list[tuple[str, str]]:
+    """正文里残留的小节标记 → ``[(标记, 上下文)]``，空列表 = 干净。
+
+    ``strict=False``（体检告警用）：出现「第N拍/章/回…」就算，宁多勿漏。
+    ``strict=True``（S2 配音硬闸用）：只认「在句首、且后面紧跟分隔符」的，
+    这样「他第一回合就输了」这种正常正文不会把 50 分钟的配音拦在门外。
+
+    两种情况都先挖掉引语（`「」` `“”`）再扫：对白里说「第一回问，这房子是谁买的」
+    是正常写法，不该被当成标题。
+    """
+    probe = re.sub(r"「[^」]*」|“[^”]*”", "　", text)
+    rx = _MD_SECTION_BLOCK if strict else _MD_SECTION_LEAK
+    out: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for m in rx.finditer(probe):
+        mark = m.group(1)
+        if mark in seen:
+            continue
+        seen.add(mark)
+        ctx = probe[max(0, m.start() - 10):m.end() + 10].replace("\n", "")
+        out.append((mark, ctx))
+    return out
+
+
 def check_script(text: str) -> list[str]:
     """返回排版类问题列表，空列表 = 通过。这一层只警告不拦截，避免卡住人工流程。
 
@@ -110,6 +134,15 @@ def check_script(text: str) -> list[str]:
     # 不知道哪一个才是标记（可能是正文里真的写了星号），交给人判。
     if "**" in text:
         issues.append("残留落单的 `**`：成对标记已自动清掉，这一处删哪个字面星号需要人来定")
+    # 小节标记兜底（2026-11-24）：strip_markdown 按「整行」清标题，但如果作者把标记
+    # 和正文写在同一行（`第一拍 婚礼那天，我穿的是一件藏青色的外套`），就清不掉，
+    # 结果被 TTS 念出来、还进了字幕。所以这里再扫一遍，并且挖掉引语再扫——
+    # 对白里「第一回问……」是正常说法。
+    leaks = section_marks(text)
+    if leaks:
+        shown = "、".join(dict.fromkeys(m for m, _ in leaks))
+        issues.append(f"正文里像是还有小节标记（{shown}）：不是整行出现时清不掉，"
+                      "确认这几个字该不该念出来")
     return issues
 
 
@@ -123,12 +156,77 @@ _MD_INLINE = (
     (re.compile(r"`([^`\n]+)`"), "行内代码"),
     (re.compile(r"!?\[([^\]\n]*)\]\([^)\n]*\)"), "链接"),
 )
-#: 行首标记：`###`、`>`、`- `。`**` 后面不带空格，不会被这里吃掉。
-_MD_LINE_HEAD = re.compile(r"^\s{0,3}(?:#{1,6}\s*|>\s?|[-*+]\s+)")
+#: ATX 标题行（`# 书名` / `## 第一拍`）。整行是标题而不是正文，默认整行丢掉。
+_MD_ATX = re.compile(r"^\s{0,3}(#{1,6})\s*(.*?)\s*#*\s*$")
+#: 行首非标题标记（`>` 引用 / `- ` 列表）：只去掉标记本身，内容留下。
+_MD_LINE_HEAD = re.compile(r"^\s{0,3}(?:>\s?|[-*+]\s+)")
 #: 整行分隔线 `---` / `***` / `___`。
 _MD_RULE = re.compile(r"^\s{0,3}([-*_])(?:\s*\1){2,}\s*$")
-#: 剥掉行首 `###` 之后剩下的纯小节标记（`###1.` / `###第N章`）。
-_MD_SECTION = re.compile(r"^(?:\d+\.|第[一二三四五六七八九十百千0-9]+章)\s*$")
+#: 小节标记的「骨架」：`第N拍/章/回/幕/场/集/节/部/篇/卷/讲/课`。
+#: 单独提出来，是因为整行判定、行首判定、残留扫描三处要用同一个口径，
+#: 曾经三处各写一份，结果扩了一处漏了另两处。
+_SEC_MARK = (r"第[0-9０-９零〇一二三四五六七八九十百千万两]+"
+             r"(?:章|节|回|拍|幕|场|集|部|篇|卷|讲|课|单元|部分)")
+
+#: 整行纯小节标记：`1.` `一、` `（一）` `三` `第N拍/章/回…`、楔子/尾声之类。
+#: 2026-11-24 扩项：原来只认 `第N章`，《房本上的名字》的 `## 第一拍` 剥掉 `##`
+#: 之后没被认出来，于是「第一拍」被接进正文、被 TTS 念出来、还被切进字幕。
+#: 只认「整行就是它」，所以裸数字限制在 1~4 字，免得把「十年」这种整行正文吃掉。
+_MD_SECTION = re.compile(
+    r"^(?:"
+    r"[0-9０-９]+[.、．]?"
+    r"|[（(][0-9０-９一二三四五六七八九十百千]+[)）]"
+    r"|[一二三四五六七八九十百千]{1,4}[、.．]"
+    r"|[一二三四五六七八九十百千]{1,4}"
+    r"|" + _SEC_MARK +
+    r"|序章|序言|楔子|引子|尾声|后记|终章|前言"
+    r")\s*$")
+
+#: 整行被括号包住（`【第一拍】` / `（三个月后）` / `[楔子]`）。
+#: 故意不含 「」『』《》：那是引语和书名，整行存在时多半是正文/物件，见 `_MD_TITLE_WRAP`。
+_MD_WRAP = re.compile(r"^(【|〔|\[|（|\()\s*(.*?)\s*(】|〕|\]|）|\))\s*$")
+#: 整行被书名号包住（`《房本上的名字》`）：书名或物名，不是旁白。
+_MD_TITLE_WRAP = re.compile(r"^《\s*(.*?)\s*》\s*$")
+
+#: 行首小节标记后直接接正文（`第一拍：婚礼那天…` / `第一拍 婚礼那天…`）。
+#: 只剥标记、正文留下；标记后面必须真有个分隔符，否则
+#: 「第一回合他就输了」这种正文会被误切掉开头。
+_MD_SECTION_HEAD = re.compile(r"^(" + _SEC_MARK + r")\s*(?:[：:、，,．.\-—｜|]|\s)\s*(.*)$")
+
+#: 英文小节行：`Chapter 1` / `Part II: ...` / `EPISODE 3`。
+_MD_EN_SECTION = re.compile(
+    r"^(?:chapter|part|section|act|scene|episode|volume|book)\b\.?\s*"
+    r"(?:[0-9]+|[IVXLCDM]+)\b\s*(?:[：:.\-—]|\s)?\s*(.*)$", re.I)
+#: 整行只有一个罗马数字（`III` / `IV.`）。只认大写，小写 `i` 太容易是正文。
+_MD_ROMAN = re.compile(r"^[IVXLCDM]{1,7}\.?\s*$")
+
+#: 夹在正文中间的小节标记（整行时由 `_MD_SECTION` 清掉，混在行内只会被念出来）。
+#: 宽松版：出现就算，给体检告警用。
+_MD_SECTION_LEAK = re.compile("(" + _SEC_MARK + ")")
+#: 严格版：只认「在句首、后面紧跟分隔符」，给 S2 硬闸用。
+#: 宽松版会把「他第一回合就输了」也算进去，拿它拦配音会误伤正常正文。
+_MD_SECTION_BLOCK = re.compile(
+    r"(?:^|[。！？…」”\n])\s*(?:【|〔|\[|（|\()?\s*(" + _SEC_MARK + r")"
+    r"\s*(?:】|〕|\]|）|\))?\s*(?:[：:、，,．.\-—｜|]|\s|$)")
+
+
+def _looks_like_body(s: str) -> bool:
+    """一行以 `#` 开头的文字，是「正文被误加了标记」还是「真的标题」？
+
+    只判两件事：够长（>= 24 字）、且以句末标点收尾。标题几乎不会这样写，
+    正文几乎一定这样写。判错的代价是「漏删一个标题」或「多留一句话」，
+    都比「整段正文被当标题删掉」轻，所以宁可偏向保留。
+    """
+    return len(s) >= 24 and s[-1] in "。！？…」”\"'"
+
+
+def _looks_like_label(s: str) -> bool:
+    """括号/书名号里包着的那一小段，是「标签」还是「正文」？
+
+    短（<= 20 字）且不以句末标点收尾的，按标签处理（`（三个月后）`、`《房本上的名字》`）；
+    其余按正文处理，只脱壳、字全留。判据和 `_looks_like_body` 反着来，同样是宁可留。
+    """
+    return len(s) <= 20 and (not s or s[-1] not in "。！？…")
 
 
 def strip_markdown(text: str, findings: list[str] | None = None) -> str:
@@ -139,20 +237,34 @@ def strip_markdown(text: str, findings: list[str] | None = None) -> str:
     然后被剪映当普通字符渲染出来。上游（写稿工具 / LLM）已经禁过一次，
     但提示词约束一定会漏，所以这里做程序兜底：**不靠上游记得，靠落盘时必过**。
 
-    只剥「明确的标记」，不猜内容：
+    2026-11-24 补一次事故：《房本上的名字》的稿件是作者按「拍」分节的 markdown
+    （`# 书名` + `## 第一拍` + 正文）。旧逻辑只认 `第N章`，`## 第一拍` 剥掉 `##`
+    之后「第一拍」没被认成小节，于是被接进正文——书名和十个「第N拍」全都被
+    TTS 念了出来、还切成了字幕。所以现在：
+
+    - **任何 ATX 标题行（`#` 开头）整行丢弃**，不管它叫「第一拍」还是「婚礼那天」；
+      唯一例外是「长 + 带句末标点」的，按正文误加标记处理，只脱 `#` 不丢字；
+    - 没有 `#` 的裸小节行（作者直接写「第一拍」一行）按 `_MD_SECTION` 整行丢弃；
+    - 整行被括号/书名号包住的短标签（`【第一拍】`、`（三个月后）`、`《房本上的名字》`）整行丢弃；
+    - 小节标记后直接接正文的（`第一拍：婚礼那天…`），只剥标记、正文留下；
+    - 英文小节行（`Chapter 1` / `Part II`）与整行罗马数字，同上。
+
+    其余只剥「明确的标记」，不猜内容：
 
     - 成对的内联标记（`**粗**` `__粗__` `***粗斜***` `~~删~~` `` `码` `` `[文](链)`）→ 留文字；
-    - 行首 `###` / `>` / `- ` → 去掉标记本身，内容留下；
-    - 整行 `---`、以及剥完只剩 `1.` / `第N章` 的小节行 → 整行丢弃（本流程要求全文一段）。
+    - 行首 `>` / `- ` → 去掉标记本身，内容留下；
+    - 整行 `---`、以及整行只有 `1.` / `第N章` 的小节行 → 整行丢弃（本流程要求全文一段）。
 
     以下情况**故意不处理**，交由 `check_script` 报警而不是猜：
     落单的 `**`（无法判断该删哪个）、单星号斜体（中文里多半是字面符号）、
     正文中间的字面 `_`（可能是文件名）。
 
-    findings 传入列表时，被清掉的东西按类型计数追加进去（给用户看一眼"改了什么"）。
+    findings 传入列表时，被清掉的东西按类型计数追加进去，标题行还会列出原文，
+    让用户看得见"到底删了什么"。
     """
     kept: list[str] = []
     hits: dict[str, int] = {}
+    dropped: list[str] = []
 
     def bump(label: str, n: int = 1) -> None:
         hits[label] = hits.get(label, 0) + n
@@ -164,13 +276,69 @@ def strip_markdown(text: str, findings: list[str] | None = None) -> str:
         if _MD_RULE.match(s):
             bump("分隔线", 1)
             continue
-        if _MD_LINE_HEAD.match(s):
+        atx = _MD_ATX.match(s)
+        if atx:
+            head = atx.group(2).strip()
+            if head and _looks_like_body(head) and not _MD_SECTION.match(head):
+                # 正文被误加了 `#`：只脱标记，字全部留下
+                s = head
+                bump("行首标记", 1)
+            else:
+                if head:
+                    bump("标题行", 1)
+                    dropped.append(head)
+                else:
+                    bump("分隔线", 1)
+                continue
+        elif _MD_LINE_HEAD.match(s):
             s = _MD_LINE_HEAD.sub("", s, count=1).strip()
             if not s:
                 continue
-            # `###1.` 剥掉 `###` 后是纯小节标记：算小节，不再重复计「行首标记」
-            if not _MD_SECTION.match(s):
-                bump("行首标记", 1)
+            bump("行首标记", 1)
+
+        # ---- 2026-11-24 补的三种写法：既不带 `#`、也不是整行裸标记 ----
+        # 起因是同一部剧的稿子里，作者这一版把「第一拍」写成了 `【第一拍】` /
+        # `第一拍：婚礼那天…`，旧逻辑认不出，标题照样被念进了成片。
+        # 1) 整行被括号包住：【第一拍】/（三个月后）/ [楔子]
+        wrap = _MD_WRAP.match(s)
+        if wrap:
+            inner = wrap.group(2).strip()
+            if _MD_SECTION.match(inner) or _looks_like_label(inner):
+                bump("括号标题", 1)
+                dropped.append(inner or s)
+                continue
+            s = inner                      # 长句被包住 → 只脱壳，字留全
+            bump("括号包裹", 1)
+        # 2) 整行只有书名：《房本上的名字》——书名/物名，不是旁白
+        title = _MD_TITLE_WRAP.match(s)
+        if title and _looks_like_label(title.group(1).strip()):
+            bump("书名号标题", 1)
+            dropped.append(title.group(1).strip())
+            continue
+        # 3) 小节标记后面直接接正文：剥标记，正文留下
+        lead = _MD_SECTION_HEAD.match(s)
+        if lead:
+            bump("小节前缀", 1)
+            dropped.append(lead.group(1))
+            s = lead.group(2).strip()
+            if not s:
+                continue
+        # 4) 英文 / 罗马数字小节行
+        en = _MD_EN_SECTION.match(s)
+        if en:
+            rest = en.group(1).strip()
+            if _looks_like_label(rest):
+                bump("英文小节", 1)
+                dropped.append(s)
+                continue
+            bump("小节前缀", 1)
+            dropped.append(s)
+            s = rest
+        if _MD_ROMAN.match(s):
+            bump("罗马数字小节", 1)
+            dropped.append(s)
+            continue
+
         if _MD_SECTION.match(s):
             bump("小节标记", 1)
             continue
@@ -181,10 +349,17 @@ def strip_markdown(text: str, findings: list[str] | None = None) -> str:
         kept.append(s)
 
     if findings is not None and hits:
-        unit = {"行首标记": "行", "小节标记": "行", "分隔线": "行"}
+        unit = {"行首标记": "行", "小节标记": "行", "标题行": "行", "分隔线": "行",
+                "括号标题": "行", "括号包裹": "行", "书名号标题": "行",
+                "小节前缀": "处", "英文小节": "行", "罗马数字小节": "行"}
         detail = "、".join(f"{k} {v} {unit.get(k, '处')}" for k, v in hits.items())
-        findings.append(f"已自动清掉 markdown 标记（{detail}）；"
-                        "正文只留纯文字，标记不进字幕。")
+        msg = (f"已自动清掉 markdown 标记（{detail}）；"
+               "正文只留纯文字，标记不进字幕。")
+        if dropped:
+            shown = "、".join(f"「{x}」" for x in dropped[:6])
+            more = f" 等共 {len(dropped)} 行" if len(dropped) > 6 else ""
+            msg += f"\n  丢掉的行：{shown}{more}"
+        findings.append(msg)
     return "\n".join(kept)
 
 
