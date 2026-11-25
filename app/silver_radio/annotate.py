@@ -140,6 +140,18 @@ def _motion_pool() -> str:
                      for k, v in rows.items())
 
 
+def sfx_enabled() -> bool:
+    """音效总闸 `edit.sfx.enabled`。false = 本片不加任何音效（2026-11-25 用户口径）。
+
+    关掉之后不只 draft 不出音效轨，连标注 prompt 都不再要模型填 `sfx`——
+    否则模型还是会老老实实挑 16 个标签，落盘进 shots.json，最后全被丢弃，
+    白白多花 token，也让人误以为「音效还在」。
+    """
+    from .config import load_raw
+    s = (load_raw().get("edit") or {}).get("sfx") or {}
+    return bool(s.get("enabled", True))
+
+
 def _sfx_rules() -> list[dict]:
     """音效白名单：`edit.sfx.pick_rules.rules`。空列表 = 老配置，回退到整池自由选。"""
     from .config import load_raw
@@ -261,7 +273,7 @@ def build_prompt(project: Project) -> str:
                               project.script.read_text(encoding="utf-8-sig")))
     if chars <= 0:
         chars = int(dur_s * 3.2)
-    n_sfx = sfx_quota(chars, total)
+    n_sfx = sfx_quota(chars, total) if sfx_enabled() else 0
 
     template = (PROMPTS_DIR / "03_annotate.md").read_text(encoding="utf-8")
     text = (template
@@ -271,7 +283,10 @@ def build_prompt(project: Project) -> str:
             .replace("{n_heavy}", str(n_heavy))
             .replace("{transition_pool}", catalog.transition_pool(_tr_pool() or None))
             .replace("{motion_pool}", _motion_pool())
-            .replace("{sfx_pool}", _sfx_pool())
+            .replace("{sfx_pool}",
+                     _sfx_pool() if sfx_enabled() else
+                     "（**本片不加音效**：`sfx` 每一条都写空字符串 `\"\"`，"
+                     "上面第三节的音效规则本片不适用，配额按 0 条算）")
             .replace("{n_sfx}", str(n_sfx))
             .replace("{segments}", "\n".join(lines)))
     left = sorted(set(re.findall(r"\{[a-z_]+\}", text)))
