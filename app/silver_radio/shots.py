@@ -28,7 +28,7 @@ from __future__ import annotations
 import json
 import re
 
-from . import dedup, llmstage, shot_profile, srt as srt_mod, zhconv
+from . import casting, dedup, llmstage, shot_profile, srt as srt_mod, zhconv
 from .config import PROMPTS_DIR, load_raw
 from .net import chat_completion
 from .project import Project, write_if_changed
@@ -2011,7 +2011,9 @@ def _anchor_block(project: Project, prof) -> str:
     if prof.anchor_table == "hard":
         return (
             "**先在心里定死三类锚点，再动笔**（不必输出，但每条提示词都要与它逐字一致）：\n\n"
-            "- 人物：同一人物的衣着、发型、身形用**同一串英文词**描述，不要每镜换说法；\n"
+            "- 人物：**第一行先写清这个人是城市老人还是农村老人**"
+            "（依据文稿里的生活线索：小区／电梯／退休金／外卖＝城市，村／地／炕／赶集＝农村），"
+            "再写衣着、发型、身形，用**同一串英文词**描述，不要每镜换说法；\n"
             "- 场景：主场景的门窗、墙面、光源方向固定下来；\n"
             "- 物证：贯穿全片的几件关键物件，名称与材质写法统一。\n\n"
             "本片镜数多、跨场景反复出现同一批人，锚点不一致会让观众觉得「换了个人」。")
@@ -2201,6 +2203,7 @@ def _build_profile_prompt(project: Project, script: str, prof, cfg: dict) -> str
             .replace("{category_mix_block}", _category_mix_block(prof, n_ref, targets))
             .replace("{category_semantics}", prof.category_semantics)
             .replace("{era_block}", _era_block(prof))
+            .replace("{casting_block}", casting.CASTING_BLOCK)
             .replace("{style_fields_block}", _style_fields_block())
             .replace("{anchor_block}", _anchor_block(project, prof))
             .replace("{style_block}", prof.style_suffix)

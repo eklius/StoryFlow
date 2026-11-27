@@ -66,15 +66,40 @@
 
 # cover.scene 怎么写（唯一的英文段）
 
+## 0. 先判定地点与年代（不许默认农村、不许默认 1980 年代）
+
+写英文之前，先在文稿里找证据，把这一篇的「在哪、什么年代」定下来：
+
+- **城市**：出现「小区 / 业主群 / 楼道 / 电梯 / 防盗门 / 社区 / 写字楼 / 公交 / 地铁 / 外卖 / 直播」这类词，或人物在刷手机、点外卖、上班打卡。
+- **农村**：出现「村 / 大队 / 生产队 / 院子 / 炕 / 地里 / 玉米 / 晒谷 / 柴火灶 / 土墙」这类词，或人物在种地、喂猪、赶集。
+- **两样都少**的时候看器物：智能手机、燃气灶、不锈钢油烟机、防盗门＝当代城市；搪瓷缸、煤油灯、土坯墙＝旧时农村。
+- **年代跟着物件走**：文稿里的人用手机、发视频、点外卖，画面就必须是当代；只有文稿明确在回忆旧事，才画那个年代。
+
+**缩略图里出现的每一样东西都要在文稿里有出处。** 文稿写的是北京六层老楼的二楼，就画防盗门、白瓷砖、燃气灶、楼道，不要画土砖房、院子和柴火灶；反过来写的是农村院子，也别硬塞电梯和落地窗。**默认值不是农村**——没有证据就按当代城市写。
+
+## 1. 人在画面里怎么站（不许每期都背影）
+
+- **首选四分之三侧脸或侧身**（`three-quarter profile`、`seen from the side`）：要看得出她的脸、她的表情、她在盯着什么。缩略图是点击的第一现场，一张后脑勺撑不起情绪。
+- 背影只在**情绪上必须**时用（她在瞒着什么、不愿被看见、正对着一扇关着的门），别每期都用同一种。
+- 可以让她低头看手里的东西、侧头看窗外；**不要让她直视镜头**（直视像摆拍，也破坏「这是别人家的事」的旁观感）。
+- 年龄、发型、衣着按文稿写，不许美化成年轻演员。
+
+{casting_block}
+
+## 2. 画面内容
+
 **只写左半画面**，一段英文、逗号连写，不要分点、不要写成多段：
 
-- 画面：故事里最不安的那个瞬间，**有人物、有环境、有具体的物**（例：红棉袄老妇的背影、供桌、两支白蜡烛、香炉的烟、褪色的丧布、土砖房）。
-- 年代：1980 年代中国农村；光线：暗、有阴影、有单一的暖光源。
+- 人物 + 环境 + 具体的物：故事里最不安的那个瞬间（例：老太侧身站在灶前、供桌、两支白蜡烛、香炉的烟、褪色的丧布）。
+- 光线：按这场戏的时间走——清晨冷白、下午斜射暖光、夜里冷蓝底 + 一盏暖灯。不要一律写「暗、有阴影」。
 - 只写"画什么"，**不要**写构图比例、不要写"右侧留黑给字"、不要写字体颜色字号、不要写任何文字内容——排版与三行字由程序统一拼，你写了反而会打架。
 - 也**不要**出现 no text / no letters / no words / no Chinese characters 这类否定词（会把要画的字一起抹掉）。
 - 末尾不要自己加风格词（Kodak、film grain、2K 这些程序会自动接上）。
 
-一句话示范：`an elderly Chinese mother in a thick crimson-red padded winter coat seen from behind, standing before a dimly lit weathered ancestral mourning altar in a rustic mud-brick house, two flickering white candles, a bronze incense burner with rising smoke, faded funeral cloths`
+两个示范（一城一乡，都用侧脸）：
+
+- 城市：`a 71-year-old Chinese woman in a dark plum padded cotton jacket seen in three-quarter profile at the stove of a small present-day Beijing walk-up flat, a black cast-iron pot steaming on the gas burner, white tiled wall, stainless steel range hood, warm ceiling light falling on the side of her face`
+- 农村：`an elderly Chinese woman in a crimson padded coat seen in three-quarter profile beside a brick kang stove in a rural north-China courtyard house, a straw basket of corn cobs on the ground, dusk light coming through the paper window`
 
 # 文稿（约 {script_chars} 字，全文只有一段，不要改写它）
 

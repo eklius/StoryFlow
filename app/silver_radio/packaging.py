@@ -27,7 +27,7 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 
-from . import llmstage, zhconv
+from . import casting, llmstage, zhconv
 from .config import PROMPTS_DIR, load_raw
 from .net import ensure_png, image_generation
 from .project import Project, write_if_changed
@@ -50,12 +50,13 @@ _COVER_FILE = {"poster": "cover.png", "scene": "cover_scene.png"}
 #: 50/50、可配 33/67，顶两行白字 + 底行金字、黑描边）是设计要求，不该每次交给模型重新决定。
 #: 所以分工是：**LLM 只出「三行字 + 一句英文场景」，编排由这里拼。**
 #: 要改版式（换配色、换行数、换位置）只改这一段；`set_cover_text` 改字后也走它重拼。
-#: 海报基调（首句）。2026-11-23 改成可配：原来是硬编码的 horror（恐怖片），
-#: 对《山村诡事》《尸女》这类灵异故事合适，但《十年账》这种写实家庭伦理片会被
-#: 画成鬼气森森，与内容不符。默认保留 horror（老剧行为不变），剧本要换基调就
-#: 在 `packaging.cover_prefix` 里覆盖一句英文。
-DEFAULT_POSTER_PREFIX = ("A chilling, award-winning cinematic 1980s Chinese horror "
-                         "documentary movie poster, 16:9 widescreen composition.")
+#: 海报基调（首句）。2026-11-23 改成可配：原来是硬编码的 horror（恐怖片）。
+#: 2026-11-27 再把**默认值**从「1980s Chinese horror」换成中性写实：频道主体是
+#: 家庭伦理故事，留 horror 会让每一本新书都被画成年代鬼片（用户原话「别老是拿
+#: 农村的场景」）。灵异题材（《山村诡事》《尸女》）在自己的 `packaging.cover_prefix`
+#: 里显式写回 horror 即可——老剧的 user_config 是整份快照，不受这次默认值影响。
+DEFAULT_POSTER_PREFIX = ("A restrained, award-winning cinematic Chinese realist drama "
+                         "film poster, 16:9 widescreen composition.")
 
 #: 缩略图左右比例与字号。默认 50/50（老剧行为不变）；剧级 `packaging.cover_layout`
 #: 设成 "33/67" 时画面收进左三分之一、文字区占右三分之二，三行字同步放大。
@@ -146,6 +147,56 @@ def _to_hans(text: str) -> str:
         return opencc.OpenCC("tw2s").convert(text)
     except Exception:  # noqa: BLE001 - 缺包/配置名不支持都不该让落盘失败
         return ""
+
+
+#: 封面场景「画错地方」的自检词表（2026-11-27）。
+#:
+#: 起因：包装提示词曾把「年代：1980 年代中国农村」写成硬规则，结果不管故事写的是
+#: 北京六层老楼还是县城家属院，缩略图一律土砖房 + 院子 + 柴火灶。规则现已改成
+#: 「按文稿判定」，这里再兜一道：文稿里一个农村词都没有、场景里却画了院子/炕，
+#: 就当场提醒——这种错人眼一瞥能看出，但模型每次都会犯。
+_RURAL_EN = ("village", "rural", "countryside", "courtyard house", "mud-brick",
+             "mud brick", "kang stove", "threshing", "cornfield", "corn field",
+             "farmhouse", "pigsty", "dirt road", "well in the yard", "haystack")
+_RURAL_ZH = ("村", "大队", "生产队", "公社", "院子", "炕", "玉米", "晒谷", "柴火",
+             "土墙", "土坯", "猪圈", "赶集", "麦地", "地头")
+_MODERN_ZH = ("手机", "微信", "视频", "直播", "外卖", "网购", "扫码", "业主群",
+              "电梯", "地铁", "小区", "写字楼", "燃气灶")
+
+#: 农村老人的**形貌**词（区别于场景词）。城市故事里出现这些，说明人物被画成了
+#: 「农民进城」——皮肤黝黑、皱纹刀刻、大花棉袄、方巾、黑布鞋。
+_RURAL_LOOK = ("sun-darkened", "leathery", "weathered cheeks", "deep wrinkles",
+               "floral padded", "floral-print", "headscarf", "cloth shoes",
+               "hand-knitted sweater", "sunburnt")
+
+
+def _scene_setting_audit(script: str, scene: str) -> list[str]:
+    """封面场景与文稿的城乡、年代是否对得上。只提醒，不拦落盘。"""
+    low = (scene or "").lower()
+    rural_painted = [w for w in _RURAL_EN if w in low]
+    rural_look = [w for w in _RURAL_LOOK if w in low]
+    rural_in_script = [w for w in _RURAL_ZH if w in (script or "")]
+    modern_in_script = [w for w in _MODERN_ZH if w in (script or "")]
+    out: list[str] = []
+    if rural_painted and not rural_in_script:
+        out.append(
+            "封面场景画了农村环境（" + "、".join(rural_painted[:3]) + "），"
+            "但文稿里一个农村词都没有（村／院子／炕／玉米…）——这篇是城市故事，"
+            "换成文稿里真有的东西（防盗门、楼道、燃气灶、冰箱、业主群）。"
+            "规则见 prompts/04_packaging.md「先判定地点与年代」")
+    if rural_look and not rural_in_script:
+        out.append(
+            "封面人物用了农村老人的形貌词（" + "、".join(rural_look[:3]) + "），"
+            "但文稿里没有农村生活线索——城市老人是白净、皱纹细、气色好，"
+            "穿纯色拉链外套或针织衫，不是满脸风霜的大花袄。"
+            "规则见 prompts/04_packaging.md 的人物考据一节")
+    m = re.search(r"\b(19[5-8]\d)s?\b", low)
+    if m and modern_in_script:
+        out.append(
+            f"封面场景写的是 {m.group(1)} 年代，但文稿里出现了"
+            f"「{'、'.join(modern_in_script[:3])}」这类当代物件——年代写反了，"
+            "按文稿里真有的物件走（手机、燃气灶、防盗门就是当代）")
+    return out
 
 
 def _read_json(path: Path) -> dict:
@@ -379,6 +430,7 @@ def build_prompt(project: Project) -> str:
             .replace("{chapters_min}", str(_int(cfg, "chapters_min", 3)))
             .replace("{chapters_max}", str(_int(cfg, "chapters_max", 8)))
             .replace("{style_suffix}", str(cfg.get("style_suffix") or "").strip())
+            .replace("{casting_block}", casting.CASTING_BLOCK)
             .replace("{past_titles}",
                      "\n".join(f"- {x}" for x in past)
                      or "-（本频道还没有往期标题，这一条不用管）")
@@ -582,6 +634,10 @@ def finalize(project: Project, raw: str, *, force: bool = False) -> dict:
                 issues.append(f"{name} {len(val)} 字，建议 {_LINE_MIN}–{_LINE_MAX} 字（图上要放得下）：{val}")
         # 场景里若混进 no text / no letters，会把右半那三行字一起抹掉，先摘干净
         scene_clean = _strip_no_text(scene_raw) or scene_raw
+        # 城乡／年代对不上（文稿是城市、场景画成农村）当场报出来：模型每期都会犯
+        script_text = (project.script.read_text(encoding="utf-8-sig")
+                       if project.script.is_file() else "")
+        issues.extend(_scene_setting_audit(script_text, scene_clean))
         poster = compose_poster(scene_clean, top, mid, main,
                                   str(cfg.get("cover_prefix") or ""), cfg=cfg)
         scene = _fix_prompt(scene_clean, style, poster=False)

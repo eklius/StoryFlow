@@ -681,19 +681,37 @@
       "_min_gap说明": "同一条音效在 N 个镜头内不重复出现，避免听出这是循环素材。",
       "pick_rules": {
         "_说明": "给模型看的音效规则（2026-11-18 用户定）。只有这 5 个标签、5 个文件可选，pool 里其余 16 条一律不许选；程序按 file 做白名单，选了别的作废。开场 opener 是单独兜底（force_opener），不受这张表限制，那是频道的固定特色。",
-        "chars_per": [400, 500],
+        "chars_per": [
+          400,
+          500
+        ],
         "_chars说明": "每 400–500 字最多 1 条。7695 字的稿子约 15–19 条。旧口径是 n_sfx = 镜数 × 0.55（山村 159 镜 → 87 条），等于每 1.8 镜响一次，正是「瞎选」的主因，已废弃。",
         "rules": [
-          {"tag": "重鼓转折", "file": "鼓.MP3",
-           "when": "真相揭晓、命运重大转折、强力悬念钩子处"},
-          {"tag": "悬疑紧张", "file": "紧张-1.MP3",
-           "when": "察觉不对劲、背后有人算计、危机逼近时"},
-          {"tag": "低沉余音", "file": "叮咚.MP3",
-           "when": "感慨人生无常、悲凉结局、或「数年后」等大时间跨度转场"},
-          {"tag": "灵光顿悟", "file": "蹬-综艺紧张.MP3",
-           "when": "主角想出破局妙计、收到好消息、温情时刻"},
-          {"tag": "物品碎裂", "file": "玻璃碎了.MP3",
-           "when": "仅用于人物气急败坏摔东西、家庭冲突爆发瞬间"}
+          {
+            "tag": "重鼓转折",
+            "file": "鼓.MP3",
+            "when": "真相揭晓、命运重大转折、强力悬念钩子处"
+          },
+          {
+            "tag": "悬疑紧张",
+            "file": "紧张-1.MP3",
+            "when": "察觉不对劲、背后有人算计、危机逼近时"
+          },
+          {
+            "tag": "低沉余音",
+            "file": "叮咚.MP3",
+            "when": "感慨人生无常、悲凉结局、或「数年后」等大时间跨度转场"
+          },
+          {
+            "tag": "灵光顿悟",
+            "file": "蹬-综艺紧张.MP3",
+            "when": "主角想出破局妙计、收到好消息、温情时刻"
+          },
+          {
+            "tag": "物品碎裂",
+            "file": "玻璃碎了.MP3",
+            "when": "仅用于人物气急败坏摔东西、家庭冲突爆发瞬间"
+          }
         ]
       },
       "volume_by_group": {
@@ -893,8 +911,8 @@
     "cny_per_image": 0.01
   },
   "packaging": {
-    "cover_prefix": "A chilling, award-winning cinematic 1980s Chinese horror documentary movie poster, 16:9 widescreen composition.",
-    "_cover_prefix说明": "缩略图海报的基调首句（英文）。默认 horror（恐怖片调），适合《山村诡事》《尸女》这类灵异题材；写实家庭伦理故事要覆盖成 social realist 之类，否则会被画成鬼气森森。三行字与左右分栏由程序拼，这里只管整张图的品类感。留空 = 用 horror 默认。",
+    "cover_prefix": "A restrained, award-winning cinematic Chinese realist drama film poster, 16:9 widescreen composition.",
+    "_cover_prefix说明": "缩略图海报的基调首句（英文）。**2026-11-27 起默认是中性写实**（原来默认 horror 1980s，每本新书都被画成年代鬼片）。灵异题材（《山村诡事》《尸女》这类）在自己的 user_config.json 里显式写回 horror 基调。三行字、左右分栏、城乡与年代由程序与 prompts/04_packaging.md 管（按文稿判定，不许默认农村），这里只管整张图的品类感。",
     "_说明": "YouTube 包装（标题 + 缩略图 + 发布文案）。标题与缩略图**只依赖 script.txt**，与 S2–S6 零耦合；但发布文案里的**章节秒数要靠 voice.srt**（S2 产物）才能算准，所以那一段要等 S2 之后重新「一键生成」才会补上。改这里只影响以后新建的剧（剧级是整份快照）。text_variant 决定标题、封面文案、导语与章节名的字形（程序转换，不靠模型自觉）；style_suffix 是频道视觉识别的固定尾巴（scene 模式与老格式 poster 用）。**缩略图海报的版式不在这里**：固定骨架写死在 silver_radio/packaging.py::_POSTER_TEMPLATE（左半场景 + 右半三行字），LLM 只出三行字与一句 scene；cover_main_min/max 只对老格式 raw 生效。",
     "audience": "台湾 60 岁以上男性听众。极度偏爱正体中文、传统善恶因果、老辈禁忌、民间大案奇闻、时代沧桑感；极度反感轻浮低幼的网络短视频腔调。老花眼，字必须大而清楚。",
     "n_titles": 5,
@@ -903,7 +921,7 @@
     "cover_main_min": 6,
     "cover_main_max": 8,
     "text_variant": "zh-Hant-TW",
-    "style_suffix": "authentic 1980s Chinese documentary photograph, captured on Kodak Gold 200 35mm film, warm analog color palette, natural soft lighting, visible film grain, cinematic depth of field, photorealistic 2K resolution.",
+    "style_suffix": "a restrained Chinese realist documentary photograph, natural soft daylight, muted warm palette with natural skin tones, shallow depth of field, quiet and unsentimental mood, photorealistic 2K resolution.",
     "hook_min": 40,
     "hook_max": 160,
     "chapters_min": 3,
@@ -917,7 +935,10 @@
       "size": "2560x1440",
       "quality": "high",
       "mode": "poster"
-    }
+    },
+    "cover_layout": "33/67",
+    "_cover_layout说明": "缩略图左右比例。50/50 = 画面左半、字右半；33/67 = 画面左 1/3、文字右 2/3、三行字放大加粗（老花眼更清楚，2026-11-27 起设为默认）。不是像素裁切，是写进提示词的英文描述，改完要重拼 poster_prompt（跑一次 check 或 content --force）才看得到。",
+    "_style_suffix说明": "频道视觉识别尾巴（scene 模式与老格式 poster 用）。2026-11-27 去掉「1980s / Kodak Gold」这类年代词——它们会把当代故事也画成旧照片。风格串**不写地点**：城里还是乡下由每张图自己写清楚。"
   },
   "shots": {
     "_说明": "分镜题材口径（S3）。profile 留空 = 走老路径 prompts/02_shots.md（257 行那版，80 年代口径写死在模板里），行为与 2026-11-22 之前完全一致。填了 profile 名才读 prompts/02_shots.base.md（契约层）+ prompts/profiles/<名>.md（题材层）。可选值用 `py -m silver_radio profile` 查。",
