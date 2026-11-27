@@ -46,8 +46,8 @@ _COVER_FILE = {"poster": "cover.png", "scene": "cover_scene.png"}
 #: 缩略图版式：**固定骨架，只有 4 个洞**（一句英文场景 + 三行正体中文）。
 #:
 #: 为什么不让 LLM 直接写整段英文提示词：实测它会自由发挥——有时忘掉右半留给字、
-#: 有时把三行排成一段、有时把繁体字又写成简体，图上的字就糊了/错了。版式（左右
-#: 50/50、顶两行白字 + 底行金字、黑描边）是设计要求，不该每次交给模型重新决定。
+#: 有时把三行排成一段、有时把繁体字又写成简体，图上的字就糊了/错了。版式（默认左右
+#: 50/50、可配 33/67，顶两行白字 + 底行金字、黑描边）是设计要求，不该每次交给模型重新决定。
 #: 所以分工是：**LLM 只出「三行字 + 一句英文场景」，编排由这里拼。**
 #: 要改版式（换配色、换行数、换位置）只改这一段；`set_cover_text` 改字后也走它重拼。
 #: 海报基调（首句）。2026-11-23 改成可配：原来是硬编码的 horror（恐怖片），
@@ -57,14 +57,43 @@ _COVER_FILE = {"poster": "cover.png", "scene": "cover_scene.png"}
 DEFAULT_POSTER_PREFIX = ("A chilling, award-winning cinematic 1980s Chinese horror "
                          "documentary movie poster, 16:9 widescreen composition.")
 
+#: 缩略图左右比例与字号。默认 50/50（老剧行为不变）；剧级 `packaging.cover_layout`
+#: 设成 "33/67" 时画面收进左三分之一、文字区占右三分之二，三行字同步放大。
+#: 比例是用自然语言写进提示词的（图像模型对 "one-third / two-thirds" 比纯百分比稳），
+#: 不是像素级裁切——所以这里只描述"哪边占多少、字要多大、主体怎么站"。
+_COVER_LAYOUTS = {
+    "50/50": {
+        "left": "LEFT 50%",
+        "right": "RIGHT 50%",
+        "right_desc": "right half of the poster",
+        "scene_hint": "",
+        "size_hint": "",
+        "line_size": "large, bold",
+        "main_size": "massive, extra-large",
+    },
+    "33/67": {
+        "left": "LEFT ONE-THIRD (33%)",
+        "right": "RIGHT TWO-THIRDS (67%)",
+        "right_desc": "right two-thirds of the poster",
+        "scene_hint": (" The subject and key props must fill this narrow left panel, "
+                       "standing in the left one-third close to the camera, cropped tight, "
+                       "no wide empty space."),
+        "size_hint": (" The three lines must span the entire right two-thirds edge to edge, "
+                      "with oversized characters and maximum contrast; the lettering is the "
+                      "dominant element of the whole poster and stays readable at thumbnail size."),
+        "line_size": "very large, extra-bold",
+        "main_size": "colossal, oversized, extra-bold",
+    },
+}
+
 _POSTER_TEMPLATE = """{prefix}
-COMPOSITION & VISUAL (LEFT 50%):
-{scene} Kodak Gold 200 35mm film aesthetics, soft analog film grain, natural chiaroscuro lighting, deep shadows, cinematic depth of field, photorealistic 2K resolution.
-TYPOGRAPHY & TEXT LAYOUT (RIGHT 50%):
-The right half of the poster is a dedicated, clean, deep black shadow background featuring a high-impact, professional graphic design typography layout. The traditional Chinese text is rendered in three distinct, sharp, perfectly legible horizontal lines:
-- Top Line: "{top}" (in large, bold, stark white traditional Chinese characters with a sharp black outline)
-- Middle Line: "{mid}" (in large, bold, stark white traditional Chinese characters with a sharp black outline)
-- Bottom Main Title: "{main}" (in massive, extra-large, prominent golden-yellow traditional Chinese calligraphy with heavy black outlines and high readability).
+COMPOSITION & VISUAL ({left}):
+{scene}{scene_hint} Kodak Gold 200 35mm film aesthetics, soft analog film grain, natural chiaroscuro lighting, deep shadows, cinematic depth of field, photorealistic 2K resolution.
+TYPOGRAPHY & TEXT LAYOUT ({right}):
+The {right_desc} is a dedicated, clean, deep black shadow background featuring a high-impact, professional graphic design typography layout. The traditional Chinese text is rendered in three distinct, sharp, perfectly legible horizontal lines:{size_hint}
+- Top Line: "{top}" (in {line_size}, stark white traditional Chinese characters with a sharp black outline)
+- Middle Line: "{mid}" (in {line_size}, stark white traditional Chinese characters with a sharp black outline)
+- Bottom Main Title: "{main}" (in {main_size}, prominent golden-yellow traditional Chinese calligraphy with heavy black outlines and high readability).
 All Chinese characters must be rendered clearly, with correct traditional strokes, sharp edges, and zero distortion, looking like an authentic theatrical release poster."""
 
 #: 三行字的长度软区间：太短撑不满右半、太长在 2560 宽的图上会糊成一团。只提醒不拦。
@@ -379,18 +408,23 @@ def _parse(raw: str) -> dict:
     return data
 
 
-def compose_poster(scene: str, top: str, mid: str, main: str, prefix: str = "") -> str:
+def compose_poster(scene: str, top: str, mid: str, main: str,
+                   prefix: str = "", cfg: dict | None = None) -> str:
     """按固定版式拼缩略图提示词：左半场景 + 右半三行字。
 
     三个中文行由 LLM 给（`cover.top/mid/main`），画面描写也由 LLM 给（`cover.scene`），
-    但「哪里放字、用什么字体、什么颜色」一律由 `_POSTER_TEMPLATE` 说话——
-    这是图中文字能画对的前提。
+    但「哪里放字、用什么字体、什么颜色、左右各占多少」一律由 `_POSTER_TEMPLATE`
+    和 `_COVER_LAYOUTS` 说话——这是图中文字能画对的前提。
 
     `prefix` 是海报基调首句，来自 `packaging.cover_prefix`；空串走 horror 默认。
+    `cfg` 是剧级 packaging 配置：`cover_layout="33/67"` 走「左三分之一画面 +
+    右三分之二大字」，不传或传别的值都是老的 50/50。
     """
+    layout = str((cfg or {}).get("cover_layout") or "50/50").strip()
+    words = _COVER_LAYOUTS.get(layout, _COVER_LAYOUTS["50/50"])
     return _POSTER_TEMPLATE.format(prefix=(prefix or "").strip() or DEFAULT_POSTER_PREFIX,
                                    scene=scene.strip(), top=top.strip(),
-                                   mid=mid.strip(), main=main.strip())
+                                   mid=mid.strip(), main=main.strip(), **words)
 
 
 def _plant(prompt: str, final: str, raw: str) -> tuple[str, str]:
@@ -549,7 +583,7 @@ def finalize(project: Project, raw: str, *, force: bool = False) -> dict:
         # 场景里若混进 no text / no letters，会把右半那三行字一起抹掉，先摘干净
         scene_clean = _strip_no_text(scene_raw) or scene_raw
         poster = compose_poster(scene_clean, top, mid, main,
-                                  str(cfg.get("cover_prefix") or ""))
+                                  str(cfg.get("cover_prefix") or ""), cfg=cfg)
         scene = _fix_prompt(scene_clean, style, poster=False)
         if sub and not (sub.startswith("【") and sub.endswith("】")):
             issues.append(f"cover.sub 没加方括号，已按原样保留：{sub}")
@@ -589,7 +623,8 @@ def finalize(project: Project, raw: str, *, force: bool = False) -> dict:
                   "picked 是选中的那条（上传 YouTube 用）。"
                   "cover 里 top/mid/main 是**缩略图右半那三行字**（顶行、中间一行、"
                   "底行金色大标题），cover.scene 是左半画面的英文描写——这四项都来自 LLM，"
-                  "版式（左右 50/50、字号配色、黑描边）由程序按 packaging._POSTER_TEMPLATE "
+                  "版式（左右比例由 packaging.cover_layout 选，默认 50/50、可 33/67；"
+                  "字号配色、黑描边）由程序按 packaging._POSTER_TEMPLATE "
                   "拼成 poster_prompt，不用手改；手改了三行字要重拼，用 "
                   "packaging.set_cover_text() 或直接改完再跑一次出图。scene_prompt 只画场景"
                   "留字位（纯画面 + 程序叠字时才用）。hook 是发布文案的悬念导语，"
@@ -774,7 +809,7 @@ def set_cover_text(project: Project, *, main: str = "", sub: str = "",
     scene = str(cover.get("scene") or "").strip()
     if scene and new_top and new_mid and new_main:
         cover["poster_prompt"] = compose_poster(
-            scene, new_top, new_mid, new_main, str(cfg.get("cover_prefix") or ""))
+            scene, new_top, new_mid, new_main, str(cfg.get("cover_prefix") or ""), cfg=cfg)
     else:
         old_sub = str(cover.get("sub") or "")
         new_sub = _to_trad(sub.strip() or old_sub, variant)
@@ -858,20 +893,16 @@ def sync_chapters(project: Project) -> dict:
 #: （老结果里没有 hook / chapters），所以每句都说明「怎么才会有」，而不是干巴巴写「无」。
 _NO_TITLE = "（还没有标题：先把 LLM 的返回粘进包装页，点「校验并落盘」）"
 _NO_DESC = "（还没有发布文案：导语与章节都还没有，重跑一次包装就有了）"
-_NO_HOOK = ("（还没有悬念导语：老版包装结果里没有这一项，"
-            "用 prompts/04_packaging.md 重跑一次 LLM 再落盘）")
-_NO_CHAPTERS = ("（还没有章节：老版包装结果里没有这一项，重跑一次包装；"
-                "秒数要等 S2 配音出来才填得满）")
 
 
 def build_content_text(project: Project, data: dict | None = None) -> str:
-    """拼「一个文本装完全部文字」：标题 → 发布文案 → 导语 → 章节 → 候选标题。
+    """拼「一个文本装完全部文字」：标题 → 发布文案 → 候选标题。
 
     顺序按「要粘出去的东西在前」排，复制时从段首拖到段尾即可，不用在一堆标注里挑。
-    **导语与章节除了拼在发布文案里，还各自单列一份**：发布文案是整段贴进 YouTube
-    描述框的成品，单列那两份是给人改字用的（改了导语想只换那一段、章节想单独核对
-    秒数，都不用在一整段里找）。发布文案本身仍由 `_build_description` 现拼，
-    所以两份单列的内容和它永远一致。
+    **导语和章节只在发布文案里出现一次，不再单列**：发布文案就是整段贴进 YouTube
+    描述框的成品（导语 → 空行 → 章节表），同一段文字在文件里出现两遍，人改完导语
+    还得记得改另一处，容易改漏。要改导语 / 核对章节秒数，直接改 packaging.json
+    里的 hook / chapters 再重新落盘，这份文本跟着重建。
 
     这段文本是**纯派生**的（packaging.json 变了它就跟着变），不做二次编辑：
     要改就改 hook / 选别的标题 / 重落盘，然后重新一键生成。
@@ -885,16 +916,12 @@ def build_content_text(project: Project, data: dict | None = None) -> str:
     head = str((titles[picked].get("text") if titles else "") or "").strip()
     hook = str(data.get("hook") or "").strip()
     chapters = [c for c in (data.get("chapters") or []) if isinstance(c, dict)]
-    chapter_text = _chapters_text(chapters, cfg)
     desc = (str(data.get("description") or "").strip()
             or _build_description(hook, chapters, cfg))
 
     blocks = [
         "【标题 · 上传 YouTube 用这一条】\n" + (head or _NO_TITLE),
         "【发布文案 · 整段复制进 YouTube 描述框】\n" + (desc or _NO_DESC),
-        "【悬念导语 · 就是发布文案第一段】\n" + (hook or _NO_HOOK),
-        f"【章节时间轴 · {len(chapters)} 章，秒数按配音算】\n"
-        + (chapter_text or _NO_CHAPTERS),
     ]
     if titles:
         lines = [f"【标题候选 · {len(titles)} 条，★ 就是上面那条】"]

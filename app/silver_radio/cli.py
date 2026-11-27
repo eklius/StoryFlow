@@ -283,7 +283,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     ctp = sub.add_parser(
         "content",
-        help="一键生成发布成品：缩略图 + 发布文案 + 标题候选 → workspace/<剧>/content/")
+        help="一键生成发布成品：缩略图 + 发布文案 + 标题候选 → workspace/<剧>/content/"
+             "（标题与缩略图字要先让用户选定）")
     ctp.add_argument("name", help="工程名（workspace/<name>/）")
     ctp.add_argument("--dry-run", action="store_true", help="只预演，不写文件不出图")
     ctp.add_argument("--force", action="store_true",
@@ -1067,7 +1068,7 @@ def main(argv: list[str] | None = None) -> int:
         _show(res)
         if not res.get("dry_run"):
             print(f"\n✓ 去这个目录拿：{res['content_dir']}")
-            print("  发布文案.txt  标题／发布文案／悬念导语／章节时间轴／候选标题，按需整段复制")
+            print("  发布文案.txt  标题／发布文案（导语+章节时间轴）／候选标题，按需整段复制")
             print("  缩略图.png    直接拖到 YouTube 缩略图位置")
         return 0
 
