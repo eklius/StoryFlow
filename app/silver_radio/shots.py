@@ -72,9 +72,44 @@ CATEGORY_RATIO = {"prop": 0.30, "environment": 0.50, "character_back": 0.20}
 # ---- shots.json v1.1 导演字段（2026-11-14 合并 02/03）--------------------
 # 全部可选：老工程 / S3 预演没有这些键时，parse 会补默认值，下游行为不变。
 DIRECTOR_FIELDS = ("beat", "emphasis", "motion", "sfx", "transition_next",
-                   "crop", "sweep")
+                   "crop", "sweep", "shot_size", "time_of_day", "light_key")
 BEATS = ("setup", "tension", "reveal", "release")          # 与 annotate.py:93 一致
 CROPS = ("none", "macro_bl", "macro_br", "macro_center")
+
+# ---- 画面尺度与光（2026-11-27 新增，v1.2）--------------------------------
+# 为什么加这三个字段：《十八号的短信》《老伴走后》48 镜实测，「风格尾巴」48/48 逐字
+# 相同，光线词 warm 93 / cool 7——全片只有一种暖黄柔光，观众看到第 20 分钟就觉得呆板。
+# 问题不在画风，是**光没有跟着剧情的时间走**、**景别没有轮转**。把这三样做成字段，
+# 才能像 category 一样被数出来、被校验，而不是靠写的人自觉。
+#
+# 与 category 的分工：category 说「拍什么」（物证 / 环境 / 人物背影），
+# shot_size 说「拍多大」（全景 / 中景 / 近景 / 微距）。两者**解耦**——
+# environment 也可以是微距（一块霉斑），prop 也可以是全景（整张饭桌）。
+SHOT_SIZES = ("wide", "medium", "close", "macro")
+
+#: 时段。`timeless` = 室内无窗 / 闪回 / 说不清昼夜，只在不写会撒谎时才用。
+TIMES_OF_DAY = ("dawn", "morning", "noon", "afternoon", "dusk", "night", "timeless")
+
+#: 光调 → 色温。值本身带色温，校验才有依据（不用去猜提示词里恰好写了哪个词）。
+#: night_blue 是「冷蓝底 + 单点暖灯」，夜里只有一盏灯的那种；写它才算夜景成立。
+LIGHT_KEYS = {
+    "cool_daylight": "cool",        # 清晨 / 阴天 / 冬日冷白日光
+    "neutral_daylight": "neutral",  # 正午 / 没有明显方向感的日常自然光
+    "warm_afternoon": "warm",       # 下午斜射进来的暖光
+    "dusk_amber": "warm",           # 黄昏 / 日落前的橙红
+    "warm_lamp": "warm",            # 室内顶灯 / 台灯 / 灶火 / 电视光
+    "night_blue": "cool",           # 夜与凌晨：冷蓝底 + 一盏暖灯
+    "flat_grey": "neutral",         # 无方向灰光：雨天 / 楼道 / 地下室
+}
+
+#: 全片暖调占比上限。超过它 = 又是「满屏暖黄」，2026-11-27 的呆板就是这么来的。
+WARM_SHARE_MAX = 0.60
+
+#: 全片至少要有几种光调。少于它说明光没跟着剧情走（一个场景一种光，全片一种也常见）。
+MIN_LIGHT_KINDS = 3
+
+#: 同一景别连排几镜算「卡住」。与 category 那条（4 镜）对齐。
+MAX_SAME_SIZE_RUN = 4
 
 #: `sweep=true` 时画面提示词里该有的「光能进来 / 视野开阔」迹象。
 #: 只用来提醒复核，不硬失败——判定权在 LLM（Prompt §4.5 的三类），
@@ -117,6 +152,76 @@ def _crop_anchor_ok(crop: str, prompt: str) -> bool:
     low = prompt.lower()
     return any(all(word in low for word in alt)
                for alt in CROP_ANCHOR.get(crop, ()))
+
+
+#: 分句长度下限：短于它的重复（"warm light" / "the room"）可能是真的需要，
+#: 也可能是修饰两个不同主体，删错了会改变画面，所以只在够长时才动它。
+_DEDUP_MIN_CHARS = 12
+
+
+def _prompt_segments(prompt: str) -> list[str]:
+    """把一条提示词按逗号切成**独立分句**（保留原样文本，不做改写）。
+
+    为什么按逗号：生图提示词是「逗号分隔的属性串」，重复几乎都发生在分句这一层
+    （`warm yellow ceiling light` 写了两遍、一整段场景描写嵌进另一段里）。
+    按词切会把 `the back of her head` 这种必要重复也切碎。
+    """
+    return [seg.strip() for seg in re.split(r",\s*", prompt) if seg.strip()]
+
+
+def _seg_key(seg: str) -> str:
+    return " ".join(seg.split()).strip(" .").lower()
+
+
+def _dedup_prompt(prompt: str) -> tuple[str, list[str]]:
+    """删掉**逐字重复**的分句，返回 (新提示词, 被删的分句)。
+
+    2026-11-27 实测：《老伴走后》48 镜里 17 镜有重复短语——`warm yellow ceiling light`
+    在同一句写了两遍，`a south-facing window with yellowed afternoon light` 整段嵌套。
+    后果不是报错，是模型把注意力摊平：画面里每样东西都被描述一次，谁也不突出，
+    看上去就是「要素罗列」。这种重复没有任何正面作用，删掉只赚不赔。
+
+    保守到极致：只删**key 完全相同**（空格/句点/大小写归一后一致）且 ≥12 字符的分句，
+    保留第一次出现的那一处。近似重复（一处是另一处的子串）不删——那可能是前后景关系，
+    交给 `style_audit` 报出来让人判断，程序不做主张。
+    """
+    segs = _prompt_segments(prompt)
+    seen: set[str] = set()
+    kept: list[str] = []
+    dropped: list[str] = []
+    for seg in segs:
+        key = _seg_key(seg)
+        if len(key) >= _DEDUP_MIN_CHARS:
+            if key in seen:
+                dropped.append(seg)
+                continue
+            seen.add(key)
+        kept.append(seg)
+    if not dropped:
+        return prompt, []
+    return ", ".join(kept), dropped
+
+
+def _repeat_phrases(prompt: str) -> list[str]:
+    """查**近似**重复：一个 ≥18 字符的分句整段出现在另一个分句里。
+
+    逐字重复已在 `_dedup_prompt` 里删掉了，这里剩下的都是「意思重了一遍、措辞略不同」
+    （`a south-facing window with yellowed afternoon light` 与
+    `yellowed afternoon light falling through a south-facing window`）。
+    这种删不得（删哪个都会丢信息），只能报出来让人重写那一镜。
+    """
+    segs = _prompt_segments(prompt)
+    hits: list[str] = []
+    for i, a in enumerate(segs):
+        ka = _seg_key(a)
+        if len(ka) < 18:
+            continue
+        for b in segs[i + 1:]:
+            kb = _seg_key(b)
+            if ka in kb or (len(kb) >= 18 and kb in ka):
+                hits.append(a)
+                break
+    return hits
 
 
 def _director_pools(cfg: dict) -> dict:
@@ -574,7 +679,8 @@ def _strip_fences(raw: str) -> str:
 def parse_llm_shots(raw: str, n: int | None, *, durations=None,
                    suffix: str = "", pools: dict | None = None,
                    mix: dict | None = None, shot_range=None,
-                   data: dict | None = None) -> tuple[list[dict], list[str]]:
+                   data: dict | None = None,
+                   style_fields_expected: bool = False) -> tuple[list[dict], list[str]]:
     """按用户规划的 JSON Schema 硬校验，返回 (规范化 shots, warnings)。
 
     严格拦截：total_shots / 条数 / shot_id 连续 / category 枚举与分层比例 /
@@ -635,11 +741,19 @@ def parse_llm_shots(raw: str, n: int | None, *, durations=None,
 
     if pools is None:
         pools = _director_pools(load_raw())
+    # 有没有任何一镜"尝试"写过这三个字段：用来区分「老批次压根没有」和
+    # 「写了但全写错」（后者不能当成老批次静默放行，得说清是值不对）。
+    style_attempted = any(
+        str(s.get(k) or "").strip()
+        for s in shots for k in ("shot_size", "time_of_day", "light_key"))
     out: list[dict] = []
     counts = {c: 0 for c in CATEGORIES}
     fixed_suffix = bad_duration = faces = 0
     bad_beat = bad_emph = bad_motion = bad_sfx = bad_tr = bad_crop = 0
     bad_anchor = no_anchor = stop_anchor = 0
+    bad_size = bad_tod = bad_light = 0
+    deduped = 0
+    dedup_samples: list[str] = []
     crop_mismatch: list[int] = []
     sweep_no_hint: list[int] = []
     for i, s in enumerate(shots, start=1):
@@ -659,6 +773,10 @@ def parse_llm_shots(raw: str, n: int | None, *, durations=None,
             raise ValueError(f"第 {i} 镜 dalle_prompt 含中文字符")
         if MJ_PARAM.search(p):
             raise ValueError(f"第 {i} 镜 dalle_prompt 含 Midjourney 参数符号（--ar 之类）")
+        p, drops = _dedup_prompt(p)
+        if drops:
+            deduped += 1
+            dedup_samples.extend(drops[:2])
         if suffix and not p.endswith(suffix):
             p = p.rstrip() + suffix
             fixed_suffix += 1
@@ -716,12 +834,29 @@ def parse_llm_shots(raw: str, n: int | None, *, durations=None,
         sweep = _as_bool(s.get("sweep"))
         if sweep and not SWEEP_HINT.search(p):
             sweep_no_hint.append(i)
+        # ---- v1.2 画面尺度与光：同样是白名单，非法值降级并计数 ----
+        size = str(s.get("shot_size") or "").strip().lower()
+        if size not in SHOT_SIZES:
+            if size:
+                bad_size += 1
+            size = ""
+        tod = str(s.get("time_of_day") or "").strip().lower()
+        if tod not in TIMES_OF_DAY:
+            if tod:
+                bad_tod += 1
+            tod = ""
+        light = str(s.get("light_key") or "").strip().lower()
+        if light not in LIGHT_KEYS:
+            if light:
+                bad_light += 1
+            light = ""
 
         item = {"shot_id": i, "duration_seconds": float(d),
                 "category": cat, "script_context": ctx, "dalle_prompt": p,
                 "beat": beat, "emphasis": emphasis, "motion": motion,
                 "sfx": sfx, "transition_next": tr, "crop": crop,
-                "sweep": sweep}
+                "sweep": sweep,
+                "shot_size": size, "time_of_day": tod, "light_key": light}
         # 画面主体锚点（2026-11-22）：出图要对准这一镜的第一句，不能中段换人。
         # 这里只搬运，不做判据——首句得等边界落成后才有（见 _situation_plan / verify_board）。
         anchor = str(s.get("anchor") or "").strip()
@@ -753,9 +888,46 @@ def parse_llm_shots(raw: str, n: int | None, *, durations=None,
                 f"{counts['environment']}/{counts['character_back']}；"
                 f"配比 {', '.join(f'{k} {v:.0%}' for k, v in (mix or CATEGORY_RATIO).items())}）")
 
+    # ---- v1.2 三个新字段：整批都没有 = 老批次（放行 + 告警）；只给了一部分 = 打回 ----
+    # 为什么不一刀切必填：12/13/14 号那几批 raw 是 v1.1 时代的东西，没有这三个字段。
+    # 若直接 raise，任何一次「拿旧 raw 重落盘」都会失败，而重落盘本来就是修时间轴的正常操作。
+    # 但**同一批里有的镜给了、有的没给**，是模型漏写，不是口径不同——那种必须打回，
+    # 否则漏掉的那几镜会静悄悄退回全片一种暖光，看不出错、只觉得闷。
+    lacking = [int(x["shot_id"]) for x in out
+               if not (x.get("shot_size") and x.get("time_of_day") and x.get("light_key"))]
+    if 0 < len(lacking) < len(out):
+        shown = "、".join(str(k) for k in lacking[:12]) + ("…" if len(lacking) > 12 else "")
+        raise ValueError(
+            f"{len(lacking)}/{len(out)} 镜缺 shot_size / time_of_day / light_key 之一（镜号 {shown}）。\n"
+            "这三个字段要么整批都给、要么整批都不给——只给一部分多半是写到中途忘了。\n"
+            "枚举值：shot_size = wide / medium / close / macro；"
+            "time_of_day = dawn / morning / noon / afternoon / dusk / night / timeless；"
+            "light_key = cool_daylight / neutral_daylight / warm_afternoon / "
+            "dusk_amber / warm_lamp / night_blue / flat_grey。\n"
+            "补齐后再落盘。")
+
     warnings: list[str] = []
+    if len(lacking) == len(out):
+        if style_attempted:
+            warnings.append(
+                f"全部 {len(out)} 镜的 shot_size / time_of_day / light_key 都没通过白名单，"
+                "已一律置空——检查拼写：值只能用 §2.6 列出的英文单词（区分大小写不严，"
+                "但不能自造 `evening` / `sunset` / `extreme-wide` 这类）")
+        else:
+            if style_fields_expected:
+                warnings.append(
+                    f"全部 {len(out)} 镜都没有 shot_size / time_of_day / light_key："
+                    "按 v1.1 老批次处理（可以落盘，但全片的光与景别没有可核的依据）。"
+                    "本片用的是 profile 模式，提示词里明确要求这三个字段——"
+                    "多半是模型整批漏写，重出这一批比事后补更省事")
     if fixed_suffix:
         warnings.append(f"{fixed_suffix} 条 dalle_prompt 缺强制后缀，本地已一字不差补齐")
+    if deduped:
+        sample = "；".join(f"「{x}」" for x in dedup_samples[:3])
+        warnings.append(
+            f"{deduped} 条 dalle_prompt 里有逐字重复的分句，本地已删掉重复的那一遍"
+            f"（例：{sample}）。重复会把模型的注意力摊平，画面变成要素罗列——"
+            "写的时候一句只写一遍，场景块不要复述")
     if bad_duration:
         warnings.append(f"{bad_duration} 条 duration_seconds 与配音时间轴不一致，已强制回填真实时长")
     if faces:
@@ -765,7 +937,10 @@ def parse_llm_shots(raw: str, n: int | None, *, durations=None,
                        (bad_motion, "motion 不在意图白名单，已置空走默认调度"),
                        (bad_sfx, "sfx 不是真实素材文件名，已置空"),
                        (bad_tr, "transition_next 不在转场白名单，已置空"),
-                       (bad_crop, "crop 值非法，已置 none")):
+                       (bad_crop, "crop 值非法，已置 none"),
+                       (bad_size, f"shot_size 不在 {SHOT_SIZES} 里，已置空"),
+                       (bad_tod, f"time_of_day 不在 {TIMES_OF_DAY} 里，已置空"),
+                       (bad_light, "light_key 不在光调白名单里，已置空")):
         if cnt:
             warnings.append(f"{cnt} 条{label}")
     if bad_anchor:
@@ -1209,6 +1384,121 @@ def prompt_audit(shots) -> list[str]:
     return warns
 
 
+def style_audit(shots) -> list[str]:
+    """光与景别的分布体检（2026-11-27，与 `prompt_audit` 正交）。
+
+    `prompt_audit` 查的是「这一镜自己会不会毁」，这里查的是「整片看上去会不会一个样」。
+    起因是《老伴走后》48 镜的实测：风格尾巴 48/48 逐字相同、光线词 warm 93 对 cool 7、
+    19 个环境镜几乎全是全景——每一镜单看都没毛病，连起来看就呆板。
+
+    四条判据，全部只 warn 不拦（都是正当手法的边界，值不值得改由人看）：
+
+    1. **暖调占比**超过 `WARM_SHARE_MAX`：又是一部「满屏暖黄」；
+    2. **光调种类**少于 `MIN_LIGHT_KINDS`：光没跟着剧情的时间走；
+    3. **时段与光调打架**：夜里写了下午的斜阳、清晨写了正午的顶光；
+    4. **景别连排** `MAX_SAME_SIZE_RUN` 镜以上：四个特写连排，节奏就卡住了。
+
+    没有这三个字段的老批次（v1.1 及更早）直接返回空——本地不该拿新规矩回头骂旧稿。
+    """
+    shots = list(shots)
+    styled = [s for s in shots if s.get("light_key") in LIGHT_KEYS]
+    if not styled:
+        return []
+
+    warns: list[str] = []
+    n = len(styled)
+
+    # ---- 1. 暖调占比 ----
+    warm = [s for s in styled if LIGHT_KEYS.get(str(s.get("light_key"))) == "warm"]
+    share = len(warm) / n
+    if share > WARM_SHARE_MAX:
+        warns.append(
+            f"{len(warm)}/{n} 镜是暖调（{share:.0%}，上限 {WARM_SHARE_MAX:.0%}）："
+            "全片偏黄会让观众觉得「一直是同一个下午」，越往后越闷。"
+            "把交代时间推移、夜戏、阴雨、楼道这几类镜改成 cool_daylight / night_blue / flat_grey；"
+            "暖调留给真正需要暖的地方（灶火前、除夕、和解那一场）")
+
+    # ---- 2. 光调种类 ----
+    kinds = sorted({str(s.get("light_key")) for s in styled})
+    if len(kinds) < MIN_LIGHT_KINDS:
+        warns.append(
+            f"全片只用了 {len(kinds)} 种光调（{'、'.join(kinds)}）：至少要有 "
+            f"{MIN_LIGHT_KINDS} 种。故事从凌晨走到深夜、从厨房走到天台，光却一直没变——"
+            "这就是「每张图长得一样」最直接的原因")
+
+    # ---- 3. 时段与光调打架 ----
+    # night 只该配 night_blue（冷蓝底 + 一盏暖灯）；写下午光/自然光是把白天搬进夜里。
+    # dawn 配 dusk_amber 同理：清晨没有落日的橙。
+    bad = []
+    for s in styled:
+        tod, lk = str(s.get("time_of_day")), str(s.get("light_key"))
+        if tod == "night" and lk != "night_blue":
+            bad.append((int(s.get("shot_id") or s.get("id") or 0), "夜", lk))
+        elif tod == "dawn" and lk in ("dusk_amber", "warm_afternoon"):
+            bad.append((int(s.get("shot_id") or s.get("id") or 0), "清晨", lk))
+    if bad:
+        show = "、".join(f"{i:03d}({t}→{k})" for i, t, k in bad[:8])
+        warns.append(
+            f"{len(bad)} 镜的时段与光调对不上（镜号 {show}{'…' if len(bad) > 8 else ''}）："
+            "夜戏一律 night_blue（冷蓝底 + 单点暖灯），清晨用 cool_daylight；"
+            "dusk_amber 只属于黄昏。写错不会报错，但观众会觉得「天怎么又亮了」")
+
+    # ---- 4. 景别连排 ----
+    run_start = 0
+    for k in range(1, len(shots) + 1):
+        size0 = str(shots[run_start].get("shot_size") or "")
+        same = (k < len(shots) and size0
+                and str(shots[k].get("shot_size") or "") == size0)
+        if same:
+            continue
+        span = k - run_start
+        if size0 and span >= MAX_SAME_SIZE_RUN:
+            id1 = int(shots[run_start].get("shot_id") or shots[run_start].get("id") or 0)
+            id2 = int(shots[k - 1].get("shot_id") or shots[k - 1].get("id") or 0)
+            warns.append(
+                f"连续 {span} 镜都是 {size0} 景别（{id1:03d}–{id2:03d}）："
+                "同一景别连排四镜以上，观众会觉得镜头卡住了；"
+                "插一个别的尺度（全景里放一个小动作、或退一步给整间屋子）就活了")
+        run_start = k
+
+    # ---- 5. 近似重复分句 ----
+    # 逐字重复在 parse 阶段已经删掉了，能留到这里的都是「意思写了两遍、措辞略不同」，
+    # 程序不敢替人决定删哪句，只报出来。
+    rep = []
+    for s in shots:
+        hits = _repeat_phrases(str(s.get("dalle_prompt") or ""))
+        if hits:
+            rep.append((int(s.get("shot_id") or s.get("id") or 0), hits[0]))
+    if rep:
+        show = "、".join(f"{i:03d}" for i, _ in rep[:8]) + ("…" if len(rep) > 8 else "")
+        warns.append(
+            f"{len(rep)} 镜的提示词里有一段和另一段说的是同一件事（镜号 {show}）："
+            f"例如「{rep[0][1][:60]}」。同一句只写一遍，否则模型会把注意力摊平，"
+            "画面变成要素罗列；改词重拼不花钱，重出才花钱")
+
+    # ---- 6. 色温走势（P2「按章做色温渐变」的最小可校验形态）----
+    # 不按章节算（S3 早于包装，那时还没有 chapters），按镜序分三段：
+    # 剧情片的光大体是「前冷后暖」或「一路冷到底」。前 1/3 明显比后 1/3 暖，
+    # 多半是写的时候从「家常暖光」起手、越写越沉却没换光——观众感觉「越来越闷」。
+    # 只提示，因为收在悲处的故事本来就该越走越冷。
+    if n >= 12:
+        third = n // 3
+
+        def _warm_share(part: list[dict]) -> float:
+            return sum(1 for x in part
+                       if LIGHT_KEYS.get(str(x.get("light_key"))) == "warm") / len(part)
+
+        head, tail = _warm_share(styled[:third]), _warm_share(styled[-third:])
+        if head - tail > 0.25:
+            warns.append(
+                f"光在变冷：前 1/3 暖调 {head:.0%}、后 1/3 {tail:.0%}。"
+                "若结尾是往悲处走（离别、失去、独自过年），这正是对的，不用改；"
+                "若结尾是回暖（团圆、和解、有人回来了），说明中后段的光写反了——"
+                "把最后几场改成 dusk_amber / warm_lamp，前面那些交代镜才该用冷调")
+
+    return warns
+
+
 def _situation_plan(project: Project, script: str, parsed: list[dict],
                     prof=None) -> dict:
     """按模型给的情境边界生成 plan（与 `_plan` 同构，供 `build_shots` 直接吃）。
@@ -1333,6 +1623,8 @@ def _situation_plan(project: Project, script: str, parsed: list[dict],
     # 提示词体检（背影画成空镜 / 同类画面连排）：同一套判据，落盘时就提示，
     # 别等出完一遍图再看 --verify。
     warns.extend(prompt_audit(light))
+    # 光与景别的分布体检（2026-11-27）：暖调占比、光调种类、时段与光调打架、景别连排。
+    warns.extend(style_audit(light))
 
     return {
         "mode": "situation",
@@ -1474,6 +1766,12 @@ def build_shots(project: Project, plan: dict, parsed: list[dict] | None) -> dict
             # 扫光：LLM 按 Prompt §4.5 的三类逐镜判定（窗光 / 时间天气转折 / 户外空镜）。
             # 老工程没这个字段 → False；下游 atmosphere 会按启发式回退，见 build_sweep。
             "sweep": _as_bool((item or {}).get("sweep")),
+            # v1.2 画面尺度与光（2026-11-27）：category 说拍什么，shot_size 说拍多大，
+            # 两者解耦；time_of_day / light_key 让「光跟着剧情的时间走」变成可校验的字段。
+            # 老工程没有这三个键 → ""，下游不读，行为与 v1.1 完全一致。
+            "shot_size": (item or {}).get("shot_size") or "",
+            "time_of_day": (item or {}).get("time_of_day") or "",
+            "light_key": (item or {}).get("light_key") or "",
         })
     board = {
         "version": "silver-radio-1",
@@ -1638,6 +1936,67 @@ def _era_block(prof) -> str:
         "命中会提醒你复核——不是拦住你，但那是穿帮，观众一眼看得出来。")
 
 
+def _style_fields_block() -> str:
+    """三个「画面尺度与光」字段的取值说明（2026-11-27）。
+
+    枚举与配额都从本模块的常量生成，不写死在 `02_shots.base.md` 里：
+    词表改了这里自动跟着改，不会出现「提示词说 60%、代码判 70%」那种漂移。
+    """
+    light_lines = []
+    for key, temp in LIGHT_KEYS.items():
+        meaning = {
+            "cool_daylight": "清晨 / 阴天 / 冬日冷白日光",
+            "neutral_daylight": "正午 / 没有方向感的日常自然光",
+            "warm_afternoon": "下午斜射进来的暖光",
+            "dusk_amber": "黄昏 / 日落前的橙红",
+            "warm_lamp": "室内顶灯 / 台灯 / 灶火 / 电视光",
+            "night_blue": "夜与凌晨：冷蓝底 + 单点暖灯（夜戏一律用它）",
+            "flat_grey": "无方向灰光：雨天 / 楼道 / 地下室 / 医院走廊",
+        }[key]
+        light_lines.append(f"  - `{key}`（{temp}）：{meaning}")
+    return "\n".join([
+        "**为什么要这三个字段**：全片每一镜都用同一种暖黄柔光，观众看到第二十分钟就觉得"
+        "「每张图都一个样」。这不是画风问题——画风必须统一，不然人物会换脸；"
+        "该变的是**光**和**尺度**。三样各管一件事，逐镜都要给：",
+        "",
+        f"- `shot_size`（拍多大）：{' / '.join(f'`{x}`' for x in SHOT_SIZES)}。"
+        "它和 `category`（拍什么）**互相独立**——`environment` 也可以是微距（一块霉斑、"
+        "水槽里的一个碗），`prop` 也可以是全景（整张饭桌、整间厨房）。"
+        "先定「观众该看多大一块」，再定拍什么；反过来就永远只有三种构图。",
+        f"- `time_of_day`（什么时候）：{' / '.join(f'`{x}`' for x in TIMES_OF_DAY)}。"
+        "按剧情推断，不是按画面亮度。`timeless` 只给闪回、室内无窗又不交代昼夜的镜，"
+        "拿它偷懒会让光曲线整条断掉。",
+        "- `light_key`（什么光）：**值本身带色温**，本地按它统计，所以只能从下面这七个里选：",
+        *light_lines,
+        "",
+        "**光要跟着剧情走**（本地会查：其中 1–4 条超了会要你改，第 5 条只提示）：",
+        f"1. 暖调（warm_afternoon / dusk_amber / warm_lamp）全片**不超过 "
+        f"{WARM_SHARE_MAX:.0%}**。暖是重音：灶火前、除夕、和解那一场用；"
+        "交代、赶路、僵持、夜谈用冷调或中性。",
+        f"2. 全片至少 **{MIN_LIGHT_KINDS} 种**光调。一个故事从凌晨走到深夜、"
+        "从屋里走到天台，光一直不变，就是「看着呆板」最直接的原因。",
+        "3. 时段与光调不许打架：`night` 只配 `night_blue`（冷蓝底 + 一盏暖灯），"
+        "清晨用 `cool_daylight`，`dusk_amber` 只属于黄昏。",
+        f"4. 同一个 `shot_size` 不许连排 **{MAX_SAME_SIZE_RUN} 镜以上**："
+        "四个特写连排、四张全景连排，观众会觉得镜头卡住了。"
+        "换尺度最省事的办法是「退一步」——把一个手部特写拉成整间屋子，或反过来。",
+        "",
+        "**整片要有一条光曲线**，不是每镜各自选一个光就完事。把剧情当三段看：",
+        "前段交代（冷调、中性偏多，日常的光）→ 中段推进（明暗交替，冲突进来时压暗）→ "
+        "收段落点（走向团圆 / 和解 / 团聚的，暖调集中压在这里；走向失去 / 离别的，反而冷到底）。"
+        "本地会对比前 1/3 与后 1/3 的暖调占比：**后段比前段冷 25 个百分点以上**会提示一句"
+        "（收在悲处的故事可以不管，那正是它该有的样子）。",
+        "",
+        "**人物只有五种合法出场方式**（都不给正脸）：背影、侧面剪影、手部、局部"
+        "（领口 / 鞋 / 袖口）、以及「人不在场但痕迹在」（空椅、晾着的衣服、还温着的碗）。"
+        "全片只用一种，人物线就平了；按这一镜的情绪选一种，别每镜都写背影。",
+        "",
+        "**一条提示词里同一句话只写一遍**：不要把场景块复制两遍、也不要把「暖黄顶灯」"
+        "在前半句和后半句各说一次。重复会让模型把注意力摊平，画面变成要素罗列。"
+        "本地会自动删掉逐字重复的分句，但删完仍是「意思写了两遍」的那种只能靠你写对。",
+    ])
+
+
 def _anchor_block(project: Project, prof) -> str:
     """一致性锚点表。
 
@@ -1696,6 +2055,9 @@ def _json_example(prof, n_ref: int, sample_duration: str) -> str:
         "transition_next": "叠化",
         "crop": "none",
         "sweep": False,
+        "shot_size": "medium",
+        "time_of_day": "afternoon",
+        "light_key": "neutral_daylight",
     }
     if prof is not None and prof.is_situation:
         shot = {"shot_id": 1,
@@ -1708,8 +2070,12 @@ def _json_example(prof, n_ref: int, sample_duration: str) -> str:
     note = ("\n\n情境切分**不要写 `duration_seconds`**（本地按时间码算），"
             "`locator` 必填、`timecode_in` 可给可不给。`anchor` 是这一镜的主体名，"
             "必须原样出现在 `locator` 那句里。"
+            "`shot_size` / `time_of_day` / `light_key` **每一镜都要给**，"
+            "只能填 §2.6 列出的英文值。"
             if prof is not None and prof.is_situation else
-            "\n\n`anchor` 是这一镜的主体名（2–8 个汉字），必须出现在该段文案里。")
+            "\n\n`anchor` 是这一镜的主体名（2–8 个汉字），必须出现在该段文案里。"
+            "`shot_size` / `time_of_day` / `light_key` **每一镜都要给**，"
+            "只能填 §2.6 列出的英文值。")
     return "```json\n" + body + "\n```" + note
 
 
@@ -1835,6 +2201,7 @@ def _build_profile_prompt(project: Project, script: str, prof, cfg: dict) -> str
             .replace("{category_mix_block}", _category_mix_block(prof, n_ref, targets))
             .replace("{category_semantics}", prof.category_semantics)
             .replace("{era_block}", _era_block(prof))
+            .replace("{style_fields_block}", _style_fields_block())
             .replace("{anchor_block}", _anchor_block(project, prof))
             .replace("{style_block}", prof.style_suffix)
             .replace("{duration_hint}", duration_hint)
@@ -1899,7 +2266,8 @@ def finalize(project: Project, raw: str, *, force: bool = False) -> dict:
         data, merged_warn = merge_batches(raw)
         parsed, warnings = parse_llm_shots(
             raw, None, durations=None, suffix=suffix, pools=pools,
-            mix=mix, shot_range=prof.shot_range, data=data)
+            mix=mix, shot_range=prof.shot_range, data=data,
+            style_fields_expected=True)
         plan = _situation_plan(project, script, parsed, prof)
         _write_segments(project, plan)
         extra.extend(merged_warn)
@@ -1909,7 +2277,8 @@ def finalize(project: Project, raw: str, *, force: bool = False) -> dict:
         plan = _plan(project, script, n)
         _write_segments(project, plan)
         parsed, warnings = parse_llm_shots(
-            raw, n, durations=plan["durations"], suffix=suffix, pools=pools, mix=mix)
+            raw, n, durations=plan["durations"], suffix=suffix, pools=pools, mix=mix,
+            style_fields_expected=prof is not None)
 
     board = build_shots(project, plan, parsed)
     # 标注内嵌在 shots.json 里，build_shots 只写固定键集会把它冲掉。
@@ -2090,6 +2459,8 @@ def verify_board(project: Project, board: dict | None = None, prof=None) -> dict
 
     # 提示词体检：背影镜画成空镜、同类画面连排。与 anchor 无关，单列。
     warns.extend(prompt_audit(shots))
+    # 光与景别的分布体检（2026-11-27）。老批次没有这三个字段时它返回空，不拿新规矩骂旧稿。
+    warns.extend(style_audit(shots))
 
     counts = {c: 0 for c in CATEGORIES}
     for s in shots:

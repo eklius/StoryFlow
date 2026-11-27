@@ -50,6 +50,9 @@ DIRECTOR_MODES = ("llm", "local")
 _FORBIDDEN_KEYS = {
     "total_shots", "shot_count", "shots", "beat", "emphasis",
     "sfx", "transition_next", "crop", "sweep", "json_schema", "schema",
+    # 2026-11-27 起的契约字段（枚举值由 `shots.py` 定义）：题材可以写「什么光符合本片」，
+    # 但不能自己另立一套词表，否则 base 的校验和 profile 的描述会各说各话。
+    "shot_size", "time_of_day", "light_key",
 }
 
 
