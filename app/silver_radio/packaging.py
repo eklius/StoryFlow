@@ -79,9 +79,11 @@ _COVER_LAYOUTS = {
         "scene_hint": (" The subject and key props must fill this narrow left panel, "
                        "standing in the left one-third close to the camera, cropped tight, "
                        "no wide empty space."),
-        "size_hint": (" The three lines must span the entire right two-thirds edge to edge, "
-                      "with oversized characters and maximum contrast; the lettering is the "
-                      "dominant element of the whole poster and stays readable at thumbnail size."),
+        "size_hint": (" The black typography panel starts exactly one-third of the way across and "
+                      "covers the whole right two-thirds; it must never overlap or cut into the "
+                      "figures on the left. The three lines must span the entire right two-thirds "
+                      "edge to edge, with oversized characters and maximum contrast; the lettering "
+                      "is the dominant element of the whole poster and stays readable at thumbnail size."),
         "line_size": "very large, extra-bold",
         "main_size": "colossal, oversized, extra-bold",
     },
@@ -89,9 +91,9 @@ _COVER_LAYOUTS = {
 
 _POSTER_TEMPLATE = """{prefix}
 COMPOSITION & VISUAL ({left}):
-{scene}{scene_hint} Kodak Gold 200 35mm film aesthetics, soft analog film grain, natural chiaroscuro lighting, deep shadows, cinematic depth of field, photorealistic 2K resolution.
+{scene}{scene_hint} Clean contemporary digital cinematography, natural true-to-life colour, soft directional daylight, fine film grain, cinematic depth of field, photorealistic 2K resolution, styling exactly as described above and strictly present-day — nothing dated, nothing period-styled.
 TYPOGRAPHY & TEXT LAYOUT ({right}):
-The {right_desc} is a dedicated, clean, deep black shadow background featuring a high-impact, professional graphic design typography layout. The traditional Chinese text is rendered in three distinct, sharp, perfectly legible horizontal lines:{size_hint}
+The {right_desc} is a dedicated, clean, deep black shadow background featuring a high-impact, professional graphic design typography layout. The traditional Chinese text is rendered in three distinct, sharp, perfectly legible horizontal lines, each line kept entirely inside the panel with a clear even margin on every side — no character may touch, be cropped by, or cross the panel edge:{size_hint}
 - Top Line: "{top}" (in {line_size}, stark white traditional Chinese characters with a sharp black outline)
 - Middle Line: "{mid}" (in {line_size}, stark white traditional Chinese characters with a sharp black outline)
 - Bottom Main Title: "{main}" (in {main_size}, prominent golden-yellow traditional Chinese calligraphy with heavy black outlines and high readability).
