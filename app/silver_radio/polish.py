@@ -522,6 +522,27 @@ def original_input(project: Project, from_path=None) -> tuple[Path, str]:
         "用 --from <文件> 指定要体检并落盘的那份正文。")
 
 
+#: 原创稿必须注明的来源（Phase A，2026-11-30）：没有来源，GPT 写的稿 / 网上抄的稿
+#: 和原创稿在程序眼里一模一样，平台判「无原创附加值」时无从辩护。
+#: 写法：在文稿开头或 source.txt 里写一行「来源：原创 / 改编 / 新闻 / 公共领域」
+#: （英文 Source: original / adapted / news / public domain 也认）。
+_SOURCE_RE = re.compile(
+    r"来源\s*[：:]\s*(原创|改编|新闻|公共领域)"
+    r"|Source\s*:\s*(original|adapted|news|public domain)",
+    re.I)
+
+
+def _find_source_declaration(*texts: str) -> str:
+    """在若干份文本里找来源声明，返回命中的来源词，没找到返回空串。"""
+    for t in texts:
+        if not t:
+            continue
+        m = _SOURCE_RE.search(t)
+        if m:
+            return next(g for g in m.groups() if g)
+    return ""
+
+
 def finalize_original(project: Project, *, from_path=None, force: bool = False,
                       dry_run: bool = False) -> dict:
     """原创模式定稿：归一 → 体检 → 写 script.txt。**不调 LLM、不比对原文。**
@@ -533,6 +554,13 @@ def finalize_original(project: Project, *, from_path=None, force: bool = False,
     - `dedup.scan`（与原文重合）换成 `dedup.cross_scan`（与其他剧的成稿重合）；
     - 新增 `era_forbidden` 反扫：profile 声明的年代穿帮词命中就 warn。
 
+    Phase A（2026-11-30）新增两道硬拦（`--force` 可显式绕过并留痕，
+    其余体检结果仍全部进 `issues` 不当硬拦）：
+
+    - **来源声明**：文稿开头或 source.txt 里必须写「来源：原创 / 改编 / 新闻 /
+      公共领域」，没有就拒绝落盘——没有来源，GPT 稿 / 抄稿和原创稿无法区分。
+    - **跨剧长段重合**：`cross_scan` 命中 ≥60 字连续重合即 block，拒绝落盘。
+
     体检结果全部进 `issues`，**不当硬拦**：`check_script` 在这一层历来只警告
     （见它的 docstring），原创稿因为一个破折号被卡死是最糟的体验。已上线冻结照旧拦。
     """
@@ -541,6 +569,23 @@ def finalize_original(project: Project, *, from_path=None, force: bool = False,
     text = normalize_script(raw, findings=md_notes)
     if not text:
         raise ValueError(f"{path} 归一化后是空的，检查这份文稿")
+
+    # Phase A 硬拦 1：来源声明。查输入原文、归一化后的文稿、工程 source.txt
+    # 三处（归一化会把换行接掉，来源行可能不在开头，简单字符串匹配即可）。
+    _source_text = ""
+    try:
+        if project.source.is_file():
+            _source_text = project.source.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError):
+        _source_text = ""
+    _declared = _find_source_declaration(raw, text, _source_text)
+    if not _declared and not force:
+        raise ValueError(
+            "原创稿缺来源声明，拒绝落盘：文稿开头或 source.txt 里必须写一行\n"
+            "  「来源：原创 / 改编 / 新闻 / 公共领域」"
+            "（英文 Source: original / adapted / news / public domain 也认）。\n"
+            "  没有来源，GPT 写的稿 / 网上抄的稿和原创稿无法区分，"
+            "平台判「无原创附加值」时无从辩护。确认要收这份稿，可加 --force。")
 
     pub = project.published()
     if pub and not force:
@@ -560,7 +605,19 @@ def finalize_original(project: Project, *, from_path=None, force: bool = False,
     issues.extend(msg for _level, msg in oralcheck.scan(text, ""))
 
     # 跨剧自查重：原创没有原稿可比，但「同一个故事换个名字又写一遍」仍会发生。
-    issues.extend(msg for _level, msg in dedup.cross_scan(text, project.root.name))
+    # Phase A 硬拦 2：cross_scan 命中 ≥60 字连续重合即 block，拒绝落盘；
+    # --force 可显式放行（系列共用开场白时用），并留痕。
+    _cross = dedup.cross_scan(text, project.root.name)
+    _cross_blocks = [msg for level, msg in _cross if level == "block"]
+    if _cross_blocks and not force:
+        raise ValueError(
+            "原创稿与别的剧有长段连续重合（≥60 字），拒绝落盘：\n  - "
+            + "\n  - ".join(_cross_blocks)
+            + "\n同一个故事换名重写，平台判重会直接命中。改措辞重写那一段，"
+            "或确认是系列共用的开场白/人物自我介绍后加 --force 显式放行。")
+    if _cross_blocks:
+        issues.extend("⚠ 已强制落盘（跨剧长段重合）：" + b for b in _cross_blocks)
+    issues.extend(msg for level, msg in _cross if level != "block")
 
     # 时代穿帮反扫：profile 里声明的年代不可能出现的物件。
     from . import shot_profile
