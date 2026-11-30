@@ -3,7 +3,8 @@
   jianying — **直接读剪映专业版草稿**（配音在剪映里用「文本朗读」做的）
   existing — 你已做好的配音文件，复制进工程，ffprobe 读真实时长
   indextts — 调本机 IndexTTS 服务（127.0.0.1:8081）合成整段文稿
-  estimate — 两者都没配（或 dry-run）时，按 chars_per_second 估算时长
+  estimate — 两者都没配（或 dry-run）时，按实测语速估算时长
+  （Phase A：5.2 字/秒旧兜底已删，没有实测语速直接报错，不估算）
 
 `jianying` 模式（2026-11-12 新增）：
   草稿里已经同时有「配音 + 字幕 + 时间轴」三样东西，本阶段只做三件事——
@@ -61,19 +62,29 @@ def speed_source(voice_cfg: dict) -> tuple[float, str]:
 
     映射命中时语速由音色决定，`tts_speed` 会被忽略，
     所以必须让界面说实话，不能让用户改完发现没反应。
+
+    Phase A（2026-11-30）：选定了参考音频、但 `voice_speed` 表里没有这个音色
+    的映射时，直接 raise，不再退回 `tts_speed` 兜底——没有实测语速的音色
+    不能靠一个通用倍率蒙过去，先跑语速实测（`voices_speed.json`）再配。
+    只有还没选参考音频时才退回 `tts_speed`（配置体检 / 未建工程的场景）。
     """
     cfg = voice_cfg or {}
     tts = cfg.get("indextts") or {}
     table = tts.get("voice_speed")
     ref = str(tts.get("reference_audio") or "").strip()
-    if ref and isinstance(table, dict):
-        keys = {Path(ref).name.lower(), Path(ref).stem.lower()}
-        for name, val in table.items():
-            if str(name).strip().lower() in keys:
-                try:
-                    return float(val), "indextts.voice_speed"
-                except (TypeError, ValueError):
-                    break
+    if ref:
+        if isinstance(table, dict):
+            keys = {Path(ref).name.lower(), Path(ref).stem.lower()}
+            for name, val in table.items():
+                if str(name).strip().lower() in keys:
+                    try:
+                        return float(val), "indextts.voice_speed"
+                    except (TypeError, ValueError):
+                        break
+        raise ValueError(
+            f"参考音频 {Path(ref).name} 在 voice.indextts.voice_speed 表里没有映射："
+            "该音色没有实测语速，先跑语速实测（voices_speed.json）并在 def_config.json "
+            "的 voice_speed 表里补上这一行，不要用通用倍率估算。")
     try:
         return float(cfg.get("tts_speed") or 1.0), "tts_speed"
     except (TypeError, ValueError):
@@ -81,7 +92,7 @@ def speed_source(voice_cfg: dict) -> tuple[float, str]:
 
 
 def effective_speed(voice_cfg: dict) -> float:
-    """成片语速倍率。**按当前音色查 ``voice.indextts.voice_speed``**，查不到才用 ``voice.tts_speed``。
+    """成片语速倍率。**按当前音色查 ``voice.indextts.voice_speed``**。
 
     2026-11-23 用户定案：语速跟**音色**绑、不跟剧绑。
     2026-11-28 用户修订：老年国保改回 **1.0，以后不做加速处理** —— 表里两个音色现在
@@ -91,7 +102,7 @@ def effective_speed(voice_cfg: dict) -> float:
     为什么必须按音色分：同一部剧换配音人时，若沿用上一个音色的倍率，说话快的音色会被
     带着赶、说话慢的会被拖着走，听感全错 —— 而倍率本身是音色属性，不是稿子属性。
 
-    查不到时退回 ``tts_speed``（老剧用的小帅、月华等没有映射，行为完全不变）。
+    Phase A：音色没有映射时 `speed_source()` 直接 raise，不再退回 `tts_speed`。
     """
     return speed_source(voice_cfg)[0]
 
@@ -1769,7 +1780,19 @@ def run(project: Project, *, dry_run: bool = False, srt_override: str = "",
 
     if dry_run:
         chars = len([c for c in script if "\u4e00" <= c <= "\u9fff"])
-        est = round(chars / voice.get("chars_per_second", 5.2), 2)
+        # Phase A：去掉 chars_per_second 5.2 的旧兜底。IndexTTS 模式没有实测语速
+        # 就直接报错，不要把 51 分钟估成 32 分钟——估算时长必须用实测语速。
+        # 剪映 / 现成音频模式不走 TTS 合成，时长读真实音频，不用估算。
+        _tts = voice.get("indextts") or {}
+        _vi = voices.find_by_path(voices.list_voices(_tts),
+                                  str(_tts.get("reference_audio") or ""))
+        if mode == "indextts" and (not _vi or not _vi.get("speed")):
+            raise ValueError(
+                "该音色没有实测语速，无法估算配音时长：先跑语速实测，"
+                "把实测值写进参考音频目录的 voices_speed.json，"
+                "不要用 5.2 字/秒的旧兜底估算（实测只有 3.0~3.3 字/秒）。")
+        est = round(chars / float(_vi["speed"]) / effective_speed(voice), 2) \
+            if _vi and _vi.get("speed") else 0.0
         out = {"mode": mode, "dry_run": True, "estimated_s": est}
         if mode == "indextts":
             # 预演顺便体检：真跑之前就知道会切多少块、两个本地服务在不在
@@ -1896,14 +1919,17 @@ def run(project: Project, *, dry_run: bool = False, srt_override: str = "",
             duration = probe_duration(project.voice, ffprobe)
         else:
             chars = len([c for c in script if "\u4e00" <= c <= "\u9fff"])
-            # 旧兜底 5.2 字/秒是「样本 TTS」的数，IndexTTS 实测 3.0~3.3，直接拿它
-            # 会把 51 分钟估成 32 分钟、镜数跟着少三成。有实测语速就优先用实测。
-            cps = float(voice.get("chars_per_second") or 5.2)
+            # Phase A：去掉 5.2 字/秒的旧兜底。没有实测语速就直接报错，不要把
+            # 51 分钟估成 32 分钟、镜数跟着少三成——估算时长必须用实测语速。
             _tts = voice.get("indextts") or {}
             _vi = voices.find_by_path(voices.list_voices(_tts),
                                       str(_tts.get("reference_audio") or ""))
-            if _vi and _vi.get("speed"):
-                cps = float(_vi["speed"]) / effective_speed(voice)
+            if not _vi or not _vi.get("speed"):
+                raise ValueError(
+                    "该音色没有实测语速，无法估算配音时长：先跑语速实测，"
+                    "把实测值写进参考音频目录的 voices_speed.json，"
+                    "不要用 5.2 字/秒的旧兜底估算（实测只有 3.0~3.3 字/秒）。")
+            cps = float(_vi["speed"]) / effective_speed(voice)
             duration = round(chars / cps, 2)
 
     project.mark("voice", mode=actual, duration_s=duration,
