@@ -47,7 +47,7 @@
   },
 
   "defaults": {
-    "_说明": "新建剧（init）时的默认值。shots_profile 必须有值——空着就报错并列可选清单，绝不允许静默走老路径（老路径会追加 1980s Kodak Gold 尾巴，那是「每部剧风格都一样」的老病根）。",
+    "_说明": "新建剧（init）时的默认值。shots_profile 必须有值——空着就报错并列可选清单，没有可回落的旧模板（旧的单一模板会追加 1980s Kodak Gold 尾巴，已删除）。",
     "shots_profile": "realist-elder-family"
   }
 }

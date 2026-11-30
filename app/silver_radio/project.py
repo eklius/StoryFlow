@@ -69,8 +69,7 @@ def write_if_changed(path: Path, text: str) -> bool:
 STAGES = ("polish", "voice", "shots", "images", "annotate", "draft",
           "packaging", "publish")
 
-#: 阶段状态只允许这 5 种（v2 定案）。`done` 与老的 `done: true` 布尔字段并存写，
-#: 这样 v1 的读取方（GUI、旧脚本、人肉看 json）不会因为多了个 status 就失灵。
+#: 阶段状态只允许这 5 种（v2 定案）。state.json 只存 `status`，不再并存 `done` 布尔。
 STATUSES = ("pending", "in_progress", "done", "failed", "waiting_user_pick")
 
 _STATUS_MARK = {
@@ -217,16 +216,15 @@ class Project:
             raise FileNotFoundError("缺前置产物：" + "；".join(missing))
 
     # ---- 状态 ----
-    # v2（2026-11-30）起，state.json 的阶段记录是三字段并存：
-    #   {"done": true, "status": "done", "at": "...", ...原有附加字段}
-    # 为什么保留 `done`：GUI、旧脚本、以及人肉看 json 都按 `done` 判断，多一个
-    # status 就失灵是不值得的；`status` 只是把「没跑 / 在跑 / 完成 / 失败 / 等用户挑」
-    # 这五种区分开——v1 只有 done 布尔，做不到「等用户挑标题」这种中间态。
+    # state.json 的阶段记录只有一种结构（v2.1 起，2026-11-30）：
+    #   {"status": "done", "at": "...", ...该阶段自己的附加字段}
+    # `status` 是五态之一，**不再同时写 `done` 布尔**。v1 的双写是为了让老 GUI
+    # /旧脚本不因多一个字段而失灵，但本仓库没有 GUI，读者只有 silver_radio 自己，
+    # 一个字段表达一件事就够了——双写迟早漂移。
     #
-    # **新旧两种结构都能读**：v2 一度设想过 `{"stages": {polish: {...}}, "skill_version": x}`
-    # 的嵌套结构。读到嵌套就展平（stages 内的键提到顶层，其他元数据原样保留），
-    # 写回时统一按扁平写。15 号这类老工程本来就是扁平七段，走的也是同一条路，
-    # 因此 **禁止**在读取处加任何格式校验——读到不认识的键就原样带着，不要报错。
+    # 读到别的结构（旧工程的 `done` 布尔、更早设想过的嵌套 `stages`）不做迁移、
+    # 不做兼容：认不出的记录 `stage_status()` 一律返回 pending（= 没做），
+    # 该阶段重跑一次即可。老剧已废弃，不为它们留分支。
     def _read_state(self) -> dict:
         if not self.state_file.is_file():
             return {}
@@ -234,14 +232,7 @@ class Project:
             raw = json.loads(self.state_file.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             return {}
-        if not isinstance(raw, dict):
-            return {}
-        stages = raw.get("stages")
-        if isinstance(stages, dict):
-            flat = {k: v for k, v in raw.items() if k != "stages"}
-            flat.update(stages)          # stages 里的阶段记录优先
-            return flat
-        return raw
+        return raw if isinstance(raw, dict) else {}
 
     def _write_state(self, data: dict) -> None:
         self.state_file.write_text(
@@ -250,35 +241,32 @@ class Project:
 
     def mark(self, stage: str, **info) -> None:
         state = self._read_state()
-        state[stage] = {"done": True, "status": "done", **info}
+        state[stage] = {"status": "done", **info}
         self._write_state(state)
 
     def unmark(self, stage: str, *, reason: str = "") -> None:
         """把某阶段退回未完成（清除产物后用，例如 S5 清除标注）。"""
         state = self._read_state()
-        state[stage] = ({"done": False, "status": "pending", "reason": reason}
-                        if reason else {"done": False, "status": "pending"})
+        state[stage] = ({"status": "pending", "reason": reason}
+                        if reason else {"status": "pending"})
         self._write_state(state)
 
     def set_status(self, stage: str, status: str, **info) -> None:
-        """直接写一个阶段状态（五种之一）。`done` 布尔跟着 status 同步。"""
+        """直接写一个阶段状态（五种之一）。"""
         if status not in STATUSES:
             raise ValueError(f"阶段状态只能是 {STATUSES}，收到 {status!r}")
         state = self._read_state()
         cur = state.get(stage) if isinstance(state.get(stage), dict) else {}
-        merged = {**cur, **info, "status": status, "done": status == "done"}
-        state[stage] = merged
+        state[stage] = {**cur, **info, "status": status}
         self._write_state(state)
 
     def stage_status(self, stage: str) -> str:
-        """某阶段的状态。老记录没有 status 时按 `done` 推（done→done，否则 pending）。"""
+        """某阶段的状态；没有记录、或记录里的 status 不认识，都算 pending。"""
         rec = self._read_state().get(stage)
         if not isinstance(rec, dict):
             return "pending"
         s = str(rec.get("status") or "").strip()
-        if s in STATUSES:
-            return s
-        return "done" if rec.get("done") else "pending"
+        return s if s in STATUSES else "pending"
 
     def next_pending(self) -> str:
         """按 STAGES 顺序找第一个没 done 的阶段（断点续跑用）。全做完返回空串。"""

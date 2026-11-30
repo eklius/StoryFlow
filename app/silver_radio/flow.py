@@ -153,9 +153,10 @@ def run(project, *, start: str = "", stop_before: str = "", dry_run: bool = Fals
                 log(f"       ⚠ {w}")
             continue
         if status != "done" and _artifact_ok(project, stage) and not force:
-            project.mark(stage, note="flow: 产物已存在，补记状态")
+            if not dry_run:
+                project.mark(stage, note="flow: 产物已存在，补记状态")
             skipped.append(stage)
-            log(f"[skip] {stage}（产物已在，补记状态）")
+            log(f"[skip] {stage}（产物已在{'，补记状态' if not dry_run else '，dry-run 不写状态'}）")
             continue
 
         if stage in _NEEDS_LLM:

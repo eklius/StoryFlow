@@ -10,8 +10,8 @@ JSON：换频道 = 换一份文件 + `init --brand <名>`，代码一行不动�
 账实不符——2026-11-28 已经在语速上踩过一次，不再犯。
 
 **加载顺序**（见 `config.load_raw`）：`def_config` ← 品牌档 ← 剧级 `user_config`。
-剧级永远能盖掉品牌档；品牌档永远能盖掉系统默认。老剧的 `user_config.json` 里
-没有 `brand` 键，因此**不加载品牌层**，行为与 2026-11-30 之前完全一致。
+剧级永远能盖掉品牌档；品牌档永远能盖掉系统默认。剧级必须写 `brand` 键——
+缺了直接报错，不静默退回系统默认（那样会得到一套「能跑但对不上」的配置）。
 
 目录：`app/config/brands/<brand_id>.json`
 """
@@ -85,7 +85,7 @@ def _strip_notes(node: dict) -> dict:
 
 
 def brand_of_config(cfg: dict) -> str:
-    """从合并后的配置里取品牌名。没写就返回空串（= 不加载品牌层，老剧走这条）。"""
+    """从剧级配置里取品牌名。没写返回空串，由 `config.load_raw` 报错。"""
     if not isinstance(cfg, dict):
         return ""
     name = cfg.get("brand")

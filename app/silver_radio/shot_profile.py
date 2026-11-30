@@ -1,6 +1,6 @@
 """分镜题材 profile：把「契约」以外的题材口径拆出来，供 S3 拼 Prompt 与校验共读。
 
-**为什么要这一层**：`prompts/02_shots.md` 把三种东西混在一起——
+**为什么要这一层**：旧的单一模板把三种东西混在一起——
 ① 流水线契约（JSON schema / 字段枚举 / 配额 / 审核规避 / 禁正脸 / crop 方位），
 ② 题材风格（“80 年代红砖大院”“authentic 1980s … Kodak Gold 200”），
 ③ 一部剧的临时参数（“本片 109 镜中位约 15 秒”）。
@@ -8,14 +8,14 @@
 
 拆开之后：`prompts/02_shots.base.md` 管 ①，`prompts/profiles/*.md` 管 ②③。
 
-**opt-in，不改老行为**：配置里没写 `shots.profile` 时本模块不参与，
-`shots.build_prompt` 仍读 `prompts/02_shots.md`（257 行那版），老工程一字不变。
-只有显式指定 profile 的剧才走 base + profile。
+**必填，没有默认口径**：`shots.profile` 是 S3 的硬前提（`shots.require_profile`）。
+不写就用 `shots.build_prompt` 里的 `require_profile()` 报错，不会退回任何「老模板」——
+旧版那条固定 1980s 尾巴的 `prompts/02_shots.md` 已随老剧一起废弃删除。
 
 配置文件长这样（`config/def_config.json` / `workspace/<剧>/user_config.json`）：
 
     "shots": {
-      "profile": "realist-contemporary",   // 空 = 老路径
+      "profile": "realist-contemporary",   // 必填
       "shot_range": [55, 75],              // 可选：覆盖 profile 的默认区间
       "batch_size": 25                     // 分批输出，每批镜数；0 = 不分批
     }
@@ -281,18 +281,20 @@ def _check(prof: ShotProfile, data: dict) -> None:
     """schema 里那 5 条硬约束。宁可报错，也不要让一份写歪的 profile 静默生效。"""
     where = prof.source
 
-    if not prof.style_suffix:
-        raise ValueError(f"{where} 缺 style_suffix：画面风格只能有一个来源，不能留空")
-    if not prof.style_suffix.endswith((".", "。", ",")):
-        raise ValueError(f"{where} 的 style_suffix 必须以英文句号收尾（现在结尾是 "
-                         f"{prof.style_suffix[-12:]!r}）")
-    if "{" in prof.style_suffix or "}" in prof.style_suffix:
-        raise ValueError(f"{where} 的 style_suffix 里不要写占位符")
-    low = prof.style_suffix.lower()
-    if "no text" in low or "no letters" in low:
-        raise ValueError(
-            f"{where} 的 style_suffix 里不要写防文字/防乱码收尾句"
-            "（由 base 统一追加，写在 profile 里会和它重复）")
+    # `style_suffix` 已不再参与出图（风格串只认剧级 `style.json`，见 style.py）。
+    # 文件里留着这一句时仍然校验格式，免得它以后被误当成有效口径；不写也放行。
+    suf = prof.style_suffix
+    if suf:
+        if not suf.endswith((".", "。", ",")):
+            raise ValueError(f"{where} 的 style_suffix 必须以英文句号收尾（现在结尾是 "
+                             f"{suf[-12:]!r}）")
+        if "{" in suf or "}" in suf:
+            raise ValueError(f"{where} 的 style_suffix 里不要写占位符")
+        low = suf.lower()
+        if "no text" in low or "no letters" in low:
+            raise ValueError(
+                f"{where} 的 style_suffix 里不要写防文字/防乱码收尾句"
+                "（由程序统一追加，写在 profile 里会和它重复）")
 
     mix = prof.category_mix
     unknown = set(mix) - set(LEGACY_MIX)
@@ -329,9 +331,10 @@ def _check(prof: ShotProfile, data: dict) -> None:
 
 # ---------------------------------------------------------------- 选哪个 profile
 
-def from_config() -> ShotProfile | None:
-    """读当前剧的配置。没配 `shots.profile` 返回 None = 走老路径（02_shots.md）。"""
-    sec = load_raw().get("shots") or {}
+def from_config(project: str | None = None) -> ShotProfile | None:
+    """读某部剧的配置（不传 = 当前剧）。没配 `shots.profile` 返回 None——
+    要跑 S3 的地方应改用 `shots.require_profile()`，那里会报错而不是返回 None。"""
+    sec = load_raw(project).get("shots") or {}
     if not isinstance(sec, dict):
         return None
     name = str(sec.get("profile") or "").strip()

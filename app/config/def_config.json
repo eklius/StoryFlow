@@ -58,7 +58,7 @@
     "style_suffix": ". Single continuous cinematic frame, shallow depth of field, muted warm highlights, rich shadow detail.",
     "_风格前后缀说明": "【2026-11-12 停用】分镜 Prompt 已换回用户规划原版：dalle_prompt 由 LLM 自带一字不差的强制后缀，本地不再拼接 style_prefix/style_suffix，否则会盖掉规划要求的「末尾」。两个键仅保留兼容旧配置，当前不参与分镜出图；final_prompt 直接等于 dalle_prompt。",
     "required_suffix": ", authentic 1980s Chinese documentary photograph, captured on Kodak Gold 200 35mm film, warm analog color palette, natural soft lighting, visible film grain, cinematic depth of field, photorealistic texture. CRITICAL: Absolutely NO text, NO letters, NO words, NO Chinese characters, NO signage, NO numbers anywhere in the image.",
-    "_required_suffix说明": "用户规划里「必须一字不差拼接在末尾」的原文（去掉展示用的外层引号）。prompts/02_shots.md 里写了同一段带引号的展示文本；shots.parse_llm_shots 用它做硬校验，缺失时本地补齐并计入 warning。",
+    "_required_suffix说明": "【2026-11-30 废弃，程序不再读取】这条曾是旧单一模板的强制后缀（写死 1980s Kodak Gold）。老模板与老剧一起废弃后，风格串的唯一来源是剧级 workspace/<剧>/style.json。键留着只为看懂历史，改它没有任何效果。",
     "_实测坑": [
       "-4k 档必须传 >=2048 的 size，否则实测掉到 1280x720（比 1k 档还小）",
       "响应里的 size 字段会照抄请求值，不等于真实 PNG 像素；落盘后必须用 PIL 读真实尺寸",
@@ -913,7 +913,7 @@
   "packaging": {
     "cover_prefix": "A restrained, award-winning cinematic Chinese realist drama film poster, 16:9 widescreen composition.",
     "_cover_prefix说明": "缩略图海报的基调首句（英文）。**2026-11-27 起默认是中性写实**（原来默认 horror 1980s，每本新书都被画成年代鬼片）。灵异题材（《山村诡事》《尸女》这类）在自己的 user_config.json 里显式写回 horror 基调。三行字、左右分栏、城乡与年代由程序与 prompts/04_packaging.md 管（按文稿判定，不许默认农村），这里只管整张图的品类感。",
-    "_说明": "YouTube 包装（标题 + 缩略图 + 发布文案）。标题与缩略图**只依赖 script.txt**，与 S2–S6 零耦合；但发布文案里的**章节秒数要靠 voice.srt**（S2 产物）才能算准，所以那一段要等 S2 之后重新「一键生成」才会补上。改这里只影响以后新建的剧（剧级是整份快照）。text_variant 决定标题、封面文案、导语与章节名的字形（程序转换，不靠模型自觉）；style_suffix 是频道视觉识别的固定尾巴（scene 模式与老格式 poster 用）。**缩略图海报的版式不在这里**：固定骨架写死在 silver_radio/packaging.py::_POSTER_TEMPLATE（左半场景 + 右半三行字），LLM 只出三行字与一句 scene；cover_main_min/max 只对老格式 raw 生效。",
+    "_说明": "YouTube 包装（标题 + 缩略图 + 发布文案）。标题与缩略图**只依赖 script.txt**，与 S2–S6 零耦合；但发布文案里的**章节秒数要靠 voice.srt**（S2 产物）才能算准，所以那一段要等 S2 之后重新「一键生成」才会补上。改这里会立刻影响所有剧（剧级只存覆盖项，品牌档不含系统数值）。text_variant 决定标题、封面文案、导语与章节名的字形（程序转换，不靠模型自觉）。画面风格串不在这里——封面与正片共用剧级 workspace/<剧>/style.json那一句（packaging._cover_style_suffix），本段的 style_suffix 已废弃。**缩略图海报的版式不在这里**：固定骨架写死在 silver_radio/packaging.py::_POSTER_TEMPLATE（左半场景 + 右半三行字），LLM 只出三行字与一句 scene。",
     "audience": "台湾 60 岁以上男性听众。极度偏爱正体中文、传统善恶因果、老辈禁忌、民间大案奇闻、时代沧桑感；极度反感轻浮低幼的网络短视频腔调。老花眼，字必须大而清楚。",
     "n_titles": 5,
     "title_min": 18,
@@ -938,10 +938,10 @@
     },
     "cover_layout": "33/67",
     "_cover_layout说明": "缩略图左右比例。50/50 = 画面左半、字右半；33/67 = 画面左 1/3、文字右 2/3、三行字放大加粗（老花眼更清楚，2026-11-27 起设为默认）。不是像素裁切，是写进提示词的英文描述，改完要重拼 poster_prompt（跑一次 check 或 content --force）才看得到。",
-    "_style_suffix说明": "频道视觉识别尾巴（scene 模式与老格式 poster 用）。2026-11-27 去掉「1980s / Kodak Gold」这类年代词——它们会把当代故事也画成旧照片。风格串**不写地点**：城里还是乡下由每张图自己写清楚。"
+    "_style_suffix说明": "【2026-11-30 废弃，程序不再读取】缩略图风格串曾写在这里、由频道统一定；现在封面与正片共用剧级 style.json 那一句（packaging._cover_style_suffix）。改它没有任何效果。"
   },
   "shots": {
-    "_说明": "分镜题材口径（S3）。profile 留空 = 走老路径 prompts/02_shots.md（257 行那版，80 年代口径写死在模板里），行为与 2026-11-22 之前完全一致。填了 profile 名才读 prompts/02_shots.base.md（契约层）+ prompts/profiles/<名>.md（题材层）。可选值用 `py -m silver_radio profile` 查。",
+    "_说明": "分镜题材口径（S3）。profile 是**必填**——缺了 S3 直接报错（shots.require_profile），没有可回落的旧模板（旧的单一模板 02_shots.md 已删除）。可选清单与参数见 prompts/profiles/_schema.md；切分口径见下一条。",
     "_切分口径": "profile 里的 cut_granularity 决定 S3 怎么切：timeline = 程序按配音时长定 N 镜、每镜一段（老行为）；situation = 镜数由模型按情境定、边界落在 voice.srt 的 cue 上（长片用，镜数不再是 shots_per_minute 算出来的那个数）。situation 板不能用 retime 等分重算。",
     "_shot_range": "situation 专用的镜数区间，留 null = 用 profile 里的默认值；人工验过某部剧的镜数差得多时在这里覆盖（例如 [60, 70]）。timeline 下本键被忽略。",
     "_batch_size": "分批输出，每批镜数；0 = 不分批（镜数少时一次交）。长片一屏装不下就设 20–25，finalize 会按 shot_id 合并多批，重复/缺号直接报错。",

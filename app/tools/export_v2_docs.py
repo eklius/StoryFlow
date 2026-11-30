@@ -93,7 +93,7 @@ def build_config_md() -> str:
         "workspace/<剧>/user_config.json（剧级：v2 起只存覆盖项）",
         "```",
         "",
-        "老剧（`user_config.json` 里没有 `brand` 键）**跳过品牌层**，行为与 v1 一致。",
+        "**剧级必须有 `brand` 键**：缺了 `load_raw` 直接报错，不跳过品牌层、不退回系统默认。",
         "",
         "## 全部可配键",
         "",
@@ -199,10 +199,9 @@ def build_schemas(sample: str) -> dict[str, dict]:
         "title": "state.json（阶段状态）",
         "type": "object",
         "description": "每个阶段一条记录；`_published` 是上线冻结标记。"
-                       "v2 五态 + 老 done 布尔并存；读到嵌套 stages 会展平。",
+                       "只写 status（五态），不再并存 done 布尔。",
         "properties": {
             st: {"type": "object", "properties": {
-                "done": {"type": "boolean"},
                 "status": {"type": "string", "enum": list(STATUSES)},
                 "at": {"type": "string"},
                 "warnings": {"type": "array", "items": {"type": "string"}},
@@ -247,11 +246,10 @@ def build_schemas(sample: str) -> dict[str, dict]:
         "$schema": "http://json-schema.org/draft-07/schema#",
         "title": "user_config.json（剧级覆盖项）",
         "type": "object",
-        "description": "v2 起只写与默认不同的键。**禁止**做格式校验：v1 的整份快照"
-                       "也要能读（深合并天然兼容）。",
+        "description": "只写与默认不同的键。`brand` 与 `shots.profile` 必填。",
         "properties": {
             "_说明": {"type": "string"},
-            "brand": {"type": "string", "description": "品牌档名；不写则跳过品牌层"},
+            "brand": {"type": "string", "description": "品牌档名，必填"},
             "shots": {"type": "object", "properties": {
                 "profile": {"type": "string", "enum": shot_profile.available()},
                 "shot_range": {"type": "array", "items": {"type": "integer"}},
@@ -301,11 +299,10 @@ def build_schemas_md(schemas: dict[str, dict], sample: str) -> str:
         "",
         f"状态（`project.STATUSES`）：`{'`, `'.join(STATUSES)}`",
         "",
-        "每条记录：`{done: bool, status: str, at: str, ...阶段自己的字段}`。",
+        "每条记录：`{status: str, at: str, ...阶段自己的字段}`。",
         "`_published` 是上线冻结标记（`{at, note}`），存在则洗稿/返工在入口被拒。",
         "",
-        "**新旧两种结构都能读**：扁平（15 号现状）与 `{\"stages\": {...}}` 嵌套；",
-        "读到嵌套会展平后写回。禁止在读取处加格式校验。",
+        "只写扁平结构；认不出的记录（旧格式）一律当 `pending`，不做迁移。",
         "",
         "## 3. style.json（剧级风格串）",
         "",
@@ -338,8 +335,8 @@ def build_schemas_md(schemas: dict[str, dict], sample: str) -> str:
                    ensure_ascii=False, indent=2),
         "```",
         "",
-        "**禁止格式校验**：v1 的整份快照（15 号那类）必须照样能读，"
-        "深合并天然等价于「每个键都覆盖一遍」。",
+        "`brand` 与 `shots.profile` 是必填键：缺任何一个，`load_raw` / `require_profile`"
+        "都会直接报错并列可选清单，不会静默退回系统默认或旧模板。",
         "",
         "## 5. 其他工程文件",
         "",

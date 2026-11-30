@@ -2165,7 +2165,7 @@ def redo_part(project: Project, index: int, *, text: str | None = None,
     else:
         why = f"配音第 {index} 段重新合成，时长变了，时间轴要重算"
         targets = ("shots", "draft")
-    stale = [s for s in targets if project.state().get(s, {}).get("done")]
+    stale = [s for s in targets if project.stage_status(s) == "done"]
     for s in stale:
         project.unmark(s, reason=why)
 

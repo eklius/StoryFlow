@@ -33,7 +33,7 @@ from pathlib import Path
 
 from . import (annotate, dedup, draft, llmstage, images, oralcheck, packaging,
                polish, rename, rework, shots, voice, voices)
-from .config import load_raw, save_project_config, set_current_project
+from .config import load_raw, load_system, save_project_config, set_current_project
 from .project import Project, find_source
 
 def _show(result) -> None:
@@ -381,7 +381,7 @@ def _cmd_profile(args) -> int:
             print(f"✗ {exc}")
             return 1
         active = prof.name if prof else ""
-        print(f"工程 {proj} 生效的 profile：{active or '（未配置 → 走老路径 prompts/02_shots.md）'}")
+        print(f"工程 {proj} 生效的 profile：{active or '（未配置 → S3 无法开始）'}")
         if prof:
             print(f"  切分口径 {prof.cut_granularity}"
                   + (f"，镜数区间 {prof.shot_range[0]}–{prof.shot_range[1]}"
@@ -548,7 +548,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"⚠ 品牌档里写了系统数值 {stray}：唯一口径在 config/def_config.json，"
                   "这份会被系统级/剧级盖掉，建议删掉")
 
-        # 已有工程的题材档**不许被重跑 init 冲掉**（老工程重跑很常见）
+        # 重跑 init 不许把已有的题材档冲掉（默认值只在剧级没写过时才用）
         cur_prof = ""
         if not fresh:
             try:
@@ -564,8 +564,8 @@ def main(argv: list[str] | None = None) -> int:
             print("✗ 缺分镜题材档 shots.profile：新剧必须指定，不能留空。")
             print(f"  可选：{have}")
             print(f"  用法：py -m silver_radio init {name} --voice 女 --profile realist-elder-family")
-            print("  为什么必填：留空会走老路径，老路径固定追加 1980s Kodak Gold 尾巴，"
-                  "那是「每部剧风格都一样」的老病根。")
+            print("  为什么必填：题材档给镜数区间、分层配额与取段方式，"
+                  "没有它 S3 无从开始（旧版会走一条固定 1980s 尾巴的老路，已删除）。")
             return 2
         if want_prof not in shot_profile.available():
             have = "、".join(shot_profile.available()) or "（目录里还没有任何 profile）"
@@ -574,7 +574,9 @@ def main(argv: list[str] | None = None) -> int:
 
         # 音色白名单：品牌档的 allowed_voices（在 voice 顶层）优先，
         # 底下 list_voices 读的是 voice.indextts，所以在这里注进去。
-        sys_cfg = load_raw()                      # 此刻剧级还没建，只剩系统级
+        # 此刻剧级还没建（Project.init 在后面），必须只读系统级——用 load_raw() 会
+        # 按「当前剧」去找 user_config，撞上「必须有 brand」那道闸。
+        sys_cfg = load_system()
         merged = _deep_merge(sys_cfg, bcfg)
         brand_voices = list((bcfg.get("voice") or {}).get("allowed_voices") or [])
         if brand_voices:
@@ -601,14 +603,9 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         p = Project(name).init(src, brand=bname)
 
-        # 品牌键：新建必写；老工程重跑只在显式 --brand 时写。为什么不能无条件写——
-        # 品牌档带着 cover_layout 等默认值，给 12/13 号这类老剧补上 brand 键，
-        # 它们的封面版式会从 50/50 静默变成 33/67。
-        if fresh or (getattr(args, "brand", "") or "").strip():
-            save_project_config(name, {"brand": bname})
-        # 题材档：显式给了、或原本是空的，才写
-        if (getattr(args, "profile", "") or "").strip() or not cur_prof:
-            save_project_config(name, {"shots": {"profile": want_prof}})
+        # 品牌与题材档都是必填项，无条件写（值没变就是一次幂等写）
+        save_project_config(name, {"brand": bname})
+        save_project_config(name, {"shots": {"profile": want_prof}})
         print(f"品牌：{bcfg.get('label') or bname}（{bname}）· 题材档：{want_prof}")
 
         if pick:
@@ -623,9 +620,9 @@ def main(argv: list[str] | None = None) -> int:
         print("\n下一步（顺序别反，改名必须在洗稿前）：")
         print(f"  1. py -m silver_radio rename {name}          "
               "出专名脱敏 Prompt，收 JSON 落 rename.json")
-        print(f"  2. py -m silver_radio prompt polish {name}   "
+        print(f"  2. py -m silver_radio prompt {name} polish   "
               "拼洗稿 Prompt（已用新名字）")
-        print(f"  3. py -m silver_radio check polish {name} 返回.txt   "
+        print(f"  3. py -m silver_radio check {name} polish 返回.txt   "
               "校验+落盘，重合超标会被拦")
         print(f"  4. py -m silver_radio dedup {name}           "
               "体检，没过的段再 rework")
@@ -760,7 +757,7 @@ def main(argv: list[str] | None = None) -> int:
             print("✓ 没有可处理的停顿，文件未改动")
             return 0
         # 草稿/成片里嵌的是 voice.wav 的副本，音频换了必须重导才听得到新声音
-        stale = [s for s in ("draft",) if p.state().get(s, {}).get("done")]
+        stale = [s for s in ("draft",) if p.stage_status(s) == "done"]
         for s in stale:
             p.unmark(s, reason="配音停顿降噪后音频内容变了，需重新导出")
         print(f"\n✓ 停顿降噪完成：{res['runs']} 段共 {res['muted_s']}s 被静音，"
@@ -974,7 +971,7 @@ def main(argv: list[str] | None = None) -> int:
             print("都已出图；命中风险词的镜如果被拒过或想重出，按上面的清单逐镜检查。")
         print()
         print("怎么改：S4 页点这一格 → 详情页改「出图提示词」→「保存并重出这一张」；")
-        print("        规则见 prompts/02_shots.md 的 2.5 节（痕迹代替实体、静代替惊恐、不写年龄）。")
+        print("        规则见 prompts/02_shots.base.md 的 2.5 节（痕迹代替实体、静代替惊恐、不写年龄）。")
         return 0
 
     if args.cmd == "sweep":
@@ -1016,7 +1013,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"扫描 {n} 镜：判断要扫光 {len(hits)} 镜（{len(hits) / n:.0%}）"
               f"；{have} 镜已有 sweep 字段"
               + ("（--force 全部重算）" if args.force else "（已有的不覆盖）"))
-        print("判据 = prompts/02_shots.md §4.5 的三类：窗/缝隙进光、时间天气转折、户外开阔空镜")
+        print("判据 = prompts/02_shots.base.md §4.5 的三类：窗/缝隙进光、时间天气转折、户外开阔空镜")
         print()
         for idx, why, s in hits:
             sub = (s.get("subtitle") or "").strip().replace("\n", " ")[:36]
@@ -1236,7 +1233,7 @@ def main(argv: list[str] | None = None) -> int:
         _show(res)
         print(f"\n{'✓' if res['ok'] else '✗'} {res['shots']} 镜 · "
               f"{res['duration_s']}s（配音实测 {res['voice_duration_s']}s）· "
-              f"时间轴 {res['timing_mode']} · profile {res['profile'] or '（老路径）'}")
+              f"时间轴 {res['timing_mode']} · profile {res['profile'] or '（未配）'}")
         for problem in res["problems"]:
             print(f"  ✗ {problem}")
         for w in res["warnings"]:

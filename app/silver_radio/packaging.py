@@ -3,7 +3,7 @@
 **为什么不编进 S1–S6**：S1→S6 是一条严格的串行数据链（每步的输入就是上一步的产物），
 而包装只旁挂在 `script.txt` 上——跟配音、分镜、出图、出片全都零耦合。改配音、重分镜、
 重出图都不需要重做包装；反过来改了文稿就必须重做。所以它不占 S 编号，也不进主链顺序。
-塞进 S3 分镜更不行：`02_shots.md` 已经是「总导演」模板，一次要出 N 镜 × 6 个字段，
+塞进 S3 分镜更不行：`02_shots.base.md` 已经是「总导演」模板，一次要出 N 镜 × 6 个字段，
 再塞宣发内容会把模型注意力摊薄，也会让「导演」和「包装」两种角色打架。
 
 **两处程序保证（本模块存在的理由）**：
@@ -53,12 +53,16 @@ _COVER_FILE = {"poster": "cover.png", "scene": "cover_scene.png"}
 #: 海报基调（首句）。2026-11-23 改成可配：原来是硬编码的 horror（恐怖片）。
 #: 2026-11-27 再把**默认值**从「1980s Chinese horror」换成中性写实：频道主体是
 #: 家庭伦理故事，留 horror 会让每一本新书都被画成年代鬼片（用户原话「别老是拿
-#: 农村的场景」）。灵异题材（《山村诡事》《尸女》）在自己的 `packaging.cover_prefix`
-#: 里显式写回 horror 即可——老剧的 user_config 是整份快照，不受这次默认值影响。
+#: 农村的场景」）。灵异题材在自己的 `packaging.cover_prefix` 里显式写回 horror。
 DEFAULT_POSTER_PREFIX = ("A restrained, award-winning cinematic Chinese realist drama "
                          "film poster, 16:9 widescreen composition.")
 
-#: 缩略图左右比例与字号。默认 50/50（老剧行为不变）；剧级 `packaging.cover_layout`
+#: `compose_poster` 没收到风格串时的兜底句子（只在不给 style 参数的调用里用到）。
+#: 正常路径一定传剧级 `style.json` 那一句——封面和正片必须是同一种光。
+_DEFAULT_POSTER_STYLE = ("Clean contemporary digital cinematography, natural true-to-life "
+                         "colour, soft directional daylight, fine film grain.")
+
+#: 缩略图左右比例与字号。默认 50/50；剧级 `packaging.cover_layout`
 #: 设成 "33/67" 时画面收进左三分之一、文字区占右三分之二，三行字同步放大。
 #: 比例是用自然语言写进提示词的（图像模型对 "one-third / two-thirds" 比纯百分比稳），
 #: 不是像素级裁切——所以这里只描述"哪边占多少、字要多大、主体怎么站"。
@@ -91,7 +95,7 @@ _COVER_LAYOUTS = {
 
 _POSTER_TEMPLATE = """{prefix}
 COMPOSITION & VISUAL ({left}):
-{scene}{scene_hint} Clean contemporary digital cinematography, natural true-to-life colour, soft directional daylight, fine film grain, cinematic depth of field, photorealistic 2K resolution, styling exactly as described above and strictly present-day — nothing dated, nothing period-styled.
+{scene}{scene_hint} {style} Cinematic depth of field, photorealistic 2K resolution, styling exactly as described above — nothing dated beyond what the style sentence allows.
 TYPOGRAPHY & TEXT LAYOUT ({right}):
 The {right_desc} is a dedicated, clean, deep black shadow background featuring a high-impact, professional graphic design typography layout. The traditional Chinese text is rendered in three distinct, sharp, perfectly legible horizontal lines, each line kept entirely inside the panel with a clear even margin on every side — no character may touch, be cropped by, or cross the panel edge:{size_hint}
 - Top Line: "{top}" (in {line_size}, stark white traditional Chinese characters with a sharp black outline)
@@ -121,11 +125,6 @@ def _int(cfg: dict, key: str, default: int) -> int:
         return default
 
 
-def _squeeze(text: str) -> str:
-    """比对用：去掉空白和换行，让「新 墳 夜 半」也算包含了「新墳夜半」。"""
-    return re.sub(r"[\s\u3000]+", "", text or "")
-
-
 def _to_trad(text: str, variant: str) -> str:
     """转正体；没装 opencc 时原样返回（不因为缺包就崩掉整条流水线）。"""
     if not text:
@@ -134,21 +133,6 @@ def _to_trad(text: str, variant: str) -> str:
         return zhconv.convert(text, variant)
     except (zhconv.ZhConvUnavailable, ValueError):
         return text
-
-
-def _to_hans(text: str) -> str:
-    """正体 → 简体，只给「提示词里写的是简体、我们要的是繁体」这种修补用。
-
-    走 opencc 的 tw2s（`zhconv.convert` 只有 s2t 一个方向，别为这点事改那个模块）；
-    没装 opencc 就返回空串，让调用方跳过这条修补路径。
-    """
-    if not text:
-        return ""
-    try:
-        import opencc
-        return opencc.OpenCC("tw2s").convert(text)
-    except Exception:  # noqa: BLE001 - 缺包/配置名不支持都不该让落盘失败
-        return ""
 
 
 #: 封面场景「画错地方」的自检词表（2026-11-27）。
@@ -431,7 +415,7 @@ def build_prompt(project: Project) -> str:
             .replace("{hook_max}", str(_int(cfg, "hook_max", 160)))
             .replace("{chapters_min}", str(_int(cfg, "chapters_min", 3)))
             .replace("{chapters_max}", str(_int(cfg, "chapters_max", 8)))
-            .replace("{style_suffix}", _cover_style_suffix(cfg, project))
+            .replace("{style_suffix}", _cover_style_suffix(project))
             .replace("{casting_block}", casting.CASTING_BLOCK)
             .replace("{past_titles}",
                      "\n".join(f"- {x}" for x in past)
@@ -463,42 +447,26 @@ def _parse(raw: str) -> dict:
 
 
 def compose_poster(scene: str, top: str, mid: str, main: str,
-                   prefix: str = "", cfg: dict | None = None) -> str:
+                   prefix: str = "", cfg: dict | None = None,
+                   style: str = "") -> str:
     """按固定版式拼缩略图提示词：左半场景 + 右半三行字。
 
     三个中文行由 LLM 给（`cover.top/mid/main`），画面描写也由 LLM 给（`cover.scene`），
     但「哪里放字、用什么字体、什么颜色、左右各占多少」一律由 `_POSTER_TEMPLATE`
     和 `_COVER_LAYOUTS` 说话——这是图中文字能画对的前提。
 
-    `prefix` 是海报基调首句，来自 `packaging.cover_prefix`；空串走 horror 默认。
+    `prefix` 是海报基调首句，来自 `packaging.cover_prefix`；空串走中性写实默认。
+    `style` 是剧级 `style.json` 那一句——**必须传**，否则封面和正片是两个颜色。
     `cfg` 是剧级 packaging 配置：`cover_layout="33/67"` 走「左三分之一画面 +
-    右三分之二大字」，不传或传别的值都是老的 50/50。
+    右三分之二大字」，不传或传别的值都是 50/50。
     """
     layout = str((cfg or {}).get("cover_layout") or "50/50").strip()
     words = _COVER_LAYOUTS.get(layout, _COVER_LAYOUTS["50/50"])
     return _POSTER_TEMPLATE.format(prefix=(prefix or "").strip() or DEFAULT_POSTER_PREFIX,
                                    scene=scene.strip(), top=top.strip(),
-                                   mid=mid.strip(), main=main.strip(), **words)
-
-
-def _plant(prompt: str, final: str, raw: str) -> tuple[str, str]:
-    """把提示词里那个「字形不对的字串」就地换成最终正体版本。
-
-    这是本模块最常触发的一条：文稿是简体，LLM 写英文提示词时会顺手把标题也写成
-    简体（实测就是「新坟夜半哭声」），而 `cover.main` 已经转成正体了。字形不一致，
-    模型照着简体画出来必然和缩略图文案对不上。就地替换比让人回去重跑一次划算。
-
-    返回 (提示词, 说明)；说明为空表示本来就没问题。
-    """
-    if not final or _squeeze(final) in _squeeze(prompt):
-        return prompt, ""
-    for cand in (str(raw or "").strip(), _to_hans(final)):
-        if not cand or cand == final:
-            continue
-        if cand in prompt:
-            return (prompt.replace(cand, final),
-                    f"提示词里的「{cand}」已就地改成「{final}」")
-    return prompt, ""
+                                   mid=mid.strip(), main=main.strip(),
+                                   style=(style or "").strip() or _DEFAULT_POSTER_STYLE,
+                                   **words)
 
 
 _DANGLING = {"elsewhere", "anywhere", "at all", "whatsoever", "in the image",
@@ -528,24 +496,16 @@ def _fix_prompt(prompt: str, style: str, *, poster: bool) -> str:
     return p
 
 
-def _cover_style_suffix(cfg: dict, project=None) -> str:
-    """封面海报用的画面风格串（v2 P0-10：缺省继承剧级 `style.json`）。
+def _cover_style_suffix(project) -> str:
+    """封面海报用的画面风格串——就是剧级 `style.json` 那一句，没有第二条路。
 
-    为什么要继承：正片按剧级风格串出（比如冷灰），封面却用 `packaging.style_suffix`
-    那句老口径（暖黄胶片），同一部剧两张脸，是观众第一眼就能看出的不一致。
+    为什么要跟正片同源：正片按剧级风格串出（比如冷灰），封面若另用一句老口径
+    （暖黄胶片），同一部剧两张脸，是观众第一眼就能看出的不一致。
 
-    优先级：剧级 `style.json` 的 `style_suffix` > `packaging.style_suffix`。
-    老剧没有 style.json，继续用 packaging 那句，行为不变。
+    没有 `style.json` 时 `style.require` 直接抛错：封面和正片都得先有风格档。
     """
-    if project is not None:
-        try:
-            from . import style as style_mod
-            suf = style_mod.suffix_of(style_mod.load(project))
-            if suf:
-                return suf
-        except Exception:
-            pass                     # 风格档坏了不该让封面出不来
-    return str(cfg.get("style_suffix") or "").strip()
+    from . import style as style_mod
+    return style_mod.suffix_of(style_mod.require(project))
 
 
 def finalize(project: Project, raw: str, *, force: bool = False) -> dict:
@@ -600,71 +560,31 @@ def finalize(project: Project, raw: str, *, force: bool = False) -> dict:
     sub = _to_trad(raw_sub, variant)
     if not main:
         raise ValueError("cover.main 是空的：缩略图底行大标题必须有（图上的字是模型照抄的）")
-    if not top and sub:
-        # 老结果只有 main + sub：把 sub 去掉方括号抬到第一行，免得少一行
-        top = sub.strip("【】").strip()
-
-    poster_raw = str(cover.get("poster_prompt") or "").strip()
     scene_raw = str(cover.get("scene") or "").strip()
-    # 老 raw（只有一段自由发挥的 poster_prompt，没有三行字/scene）走旧路，保证还能重落盘
-    legacy = bool(poster_raw) and not scene_raw and not raw_top and not raw_mid
 
-    style = _cover_style_suffix(cfg, project)
-    if legacy:
-        # 先尝试就地修补字形（LLM 十次有九次把标题写成简体），补不上才算真错
-        poster_raw, repaired = _plant(poster_raw, main, raw_main)
-        if repaired:
-            issues.append("ℹ " + repaired)
-        if sub:
-            poster_raw, repaired_sub = _plant(poster_raw, sub, raw_sub)
-            if repaired_sub:
-                issues.append("ℹ " + repaired_sub)
-        if _squeeze(main) not in _squeeze(poster_raw):
-            msg = (f"poster_prompt 里没有逐字出现主标题「{main}」。"
-                   "图像模型只能照抄它看到的字，缺字就必然画成别的字"
-                   "（实测 5 字错 1 字）。")
-            if not force:
-                raise ValueError(msg + " 让 LLM 重出，或手工把标题逐字补进提示词再落盘。")
-            issues.append("⚠ " + msg)
-
-        m_min, m_max = _int(cfg, "cover_main_min", 6), _int(cfg, "cover_main_max", 8)
-        if not (m_min <= len(main) <= m_max):
-            msg = f"封面主标题 {len(main)} 字，要求 {m_min}–{m_max} 字：{main}"
-            if not force:
-                raise ValueError(msg + "。压缩到范围内重跑，或加 --force 收下。")
-            issues.append("⚠ 已强制收下：" + msg)
-
-        poster = _fix_prompt(poster_raw, style, poster=True)
-        old_scene = str(cover.get("scene_prompt") or "").strip()
-        if old_scene:
-            scene = _fix_prompt(old_scene, style, poster=False)
-        else:
-            scene = ""
-            issues.append("没有 scene 提示词：以后要改「纯画面 + 程序叠字」得自己补一条")
-        issues.append("ℹ 这份 raw 是老格式（一整段 poster_prompt）：新版只让 LLM 给"
-                      "「三行字 + 一句 scene」，版式由程序拼，建议用新模板重跑一次")
-    else:
-        missing = [k for k, v in (("cover.top", top), ("cover.mid", mid),
-                                  ("cover.scene", scene_raw)) if not v]
-        if missing:
-            raise ValueError(
-                "缩略图版式要「三行字 + 一句英文场景」，现在缺 "
-                + "、".join(missing)
-                + "。用 prompts/04_packaging.md 重跑 LLM；或手填 packaging.json 后重落盘。")
-        for name, val in (("cover.top", top), ("cover.mid", mid), ("cover.main", main)):
-            if not (_LINE_MIN <= len(val) <= _LINE_MAX):
-                issues.append(f"{name} {len(val)} 字，建议 {_LINE_MIN}–{_LINE_MAX} 字（图上要放得下）：{val}")
-        # 场景里若混进 no text / no letters，会把右半那三行字一起抹掉，先摘干净
-        scene_clean = _strip_no_text(scene_raw) or scene_raw
-        # 城乡／年代对不上（文稿是城市、场景画成农村）当场报出来：模型每期都会犯
-        script_text = (project.script.read_text(encoding="utf-8-sig")
-                       if project.script.is_file() else "")
-        issues.extend(_scene_setting_audit(script_text, scene_clean))
-        poster = compose_poster(scene_clean, top, mid, main,
-                                  str(cfg.get("cover_prefix") or ""), cfg=cfg)
-        scene = _fix_prompt(scene_clean, style, poster=False)
-        if sub and not (sub.startswith("【") and sub.endswith("】")):
-            issues.append(f"cover.sub 没加方括号，已按原样保留：{sub}")
+    style = _cover_style_suffix(project)
+    missing = [k for k, v in (("cover.top", top), ("cover.mid", mid),
+                              ("cover.scene", scene_raw)) if not v]
+    if missing:
+        raise ValueError(
+            "缩略图版式要「三行字 + 一句英文场景」，现在缺 "
+            + "、".join(missing)
+            + "。用 prompts/04_packaging.md 重跑 LLM；或手填 packaging.json 后重落盘。")
+    for name, val in (("cover.top", top), ("cover.mid", mid), ("cover.main", main)):
+        if not (_LINE_MIN <= len(val) <= _LINE_MAX):
+            issues.append(f"{name} {len(val)} 字，建议 {_LINE_MIN}–{_LINE_MAX} 字（图上要放得下）：{val}")
+    # 场景里若混进 no text / no letters，会把右半那三行字一起抹掉，先摘干净
+    scene_clean = _strip_no_text(scene_raw) or scene_raw
+    # 城乡／年代对不上（文稿是城市、场景画成农村）当场报出来：模型每期都会犯
+    script_text = (project.script.read_text(encoding="utf-8-sig")
+                   if project.script.is_file() else "")
+    issues.extend(_scene_setting_audit(script_text, scene_clean))
+    poster = compose_poster(scene_clean, top, mid, main,
+                              str(cfg.get("cover_prefix") or ""), cfg=cfg,
+                              style=style)
+    scene = _fix_prompt(scene_clean, style, poster=False)
+    if sub and not (sub.startswith("【") and sub.endswith("】")):
+        issues.append(f"cover.sub 没加方括号，已按原样保留：{sub}")
 
     # ---- 悬念导语 + 章节时间轴 ----
     raw_hook = str(data.get("hook") or "").strip()
@@ -863,13 +783,12 @@ def set_picked(project: Project, idx: int) -> dict:
     return data
 
 
-def set_cover_text(project: Project, *, main: str = "", sub: str = "",
+def set_cover_text(project: Project, *, main: str = "",
                    top: str = "", mid: str = "") -> dict:
     """手改缩略图那三行字（模型写错字、或想换个说法时用）。
 
     改完必须**重拼提示词**：图上的字是模型照抄提示词里的，提示词不改，改了文案也没用。
-    新版（有 `cover.scene`）直接用 `compose_poster` 重拼，一次到位；老版没有三行字，
-    只能在原来那段 poster_prompt 里做字符串替换。
+    重拼走 `compose_poster`，风格串沿用剧级 `style.json`，一次到位。
     """
     data = load(project)
     cover = data.get("cover") or {}
@@ -885,17 +804,14 @@ def set_cover_text(project: Project, *, main: str = "", sub: str = "",
     new_mid = _to_trad(mid.strip() or old_mid, variant)
 
     scene = str(cover.get("scene") or "").strip()
-    if scene and new_top and new_mid and new_main:
-        cover["poster_prompt"] = compose_poster(
-            scene, new_top, new_mid, new_main, str(cfg.get("cover_prefix") or ""), cfg=cfg)
-    else:
-        old_sub = str(cover.get("sub") or "")
-        new_sub = _to_trad(sub.strip() or old_sub, variant)
-        for old, new in ((old_main, new_main), (old_sub, new_sub)):
-            p = str(cover.get("poster_prompt") or "")
-            if old and new != old and old in p:
-                cover["poster_prompt"] = p.replace(old, new)
-        cover["sub"] = new_sub
+    if not (scene and new_top and new_mid and new_main):
+        raise ValueError(
+            "这份 packaging.json 的 cover 缺 scene / top / mid / main 之一，"
+            "没法按版式重拼。用新模板重跑一次包装 Prompt，或直接改 packaging.json 的"
+            " cover 四个字段后再调这个函数。")
+    cover["poster_prompt"] = compose_poster(
+        scene, new_top, new_mid, new_main, str(cfg.get("cover_prefix") or ""),
+        cfg=cfg, style=_cover_style_suffix(project))
 
     cover["main"], cover["top"], cover["mid"] = new_main, new_top, new_mid
     data["cover"] = cover

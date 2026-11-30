@@ -9,15 +9,9 @@
 **风格按文稿背景走，每部剧都不一样；由 Agent 读完文稿先推出来，人在「风格确认」
 关卡点头之后才允许跑 S3。**
 
-三级取值，**只取一个、不叠加**（见 `shots._shot_suffix`）：
-
-    ① 剧级 workspace/<剧>/style.json 的 style_suffix   ← v2 新剧走这条
-    ② prompts/profiles/<profile>.md 的 style_suffix     ← 兜底（profile 是题材档，不是单剧档）
-    ③ image.required_suffix                             ← 只服务 v1 老工程（写死 1980s）
-
-**为什么不删 ③**：12/13 号等老工程重跑还要靠它，而且它必须和 `prompts/02_shots.md`
-里的展示文本一字不差（差一个字符 `shots.py` 就 raise）。新剧通过「init 必填
-shots.profile」从入口就堵死了走它的路。
+**风格串只有这一个来源**（v2.1 起，2026-11-30）：`workspace/<剧>/style.json`。
+没有这个文件就不许跑 S3、不许出封面——不再回落到 profile 的 `style_suffix`，
+也不再回落到 `image.required_suffix`。那两级兜底是给 v1 老工程留的，老剧已废弃。
 
 `style.json` 长这样（5 个空 + 1 句风格串 + 差异记录）：
 
@@ -80,7 +74,7 @@ def path(project) -> Path:
 
 
 def load(project) -> dict | None:
-    """读剧级风格档。没有这个文件返回 None（老剧 = 没写过）。"""
+    """读剧级风格档。没有这个文件返回 None（给模板 / 确认页 / `--check` 用）。"""
     p = path(project)
     if not p.is_file():
         return None
@@ -90,6 +84,19 @@ def load(project) -> dict | None:
         raise RuntimeError(f"{p} 读不出来：{exc}") from exc
     if not isinstance(data, dict):
         raise RuntimeError(f"{p} 顶层必须是对象")
+    return data
+
+
+def require(project) -> dict:
+    """要真出图的地方用这个：没有风格档直接抛错，不给任何回落。"""
+    name = project if isinstance(project, str) else getattr(project, "name", "")
+    data = load(name)
+    if data is None:
+        raise ValueError(
+            f"《{name}》没有 style.json —— 风格串没有别的来源，必须先生成。\n"
+            f"  做法：读 script.txt 按文稿背景推出 5 个空 + 1 句英文 style_suffix，"
+            f"写进 {path(name)}；\n"
+            f"  然后 `run.bat style {name}` 校验、给人看确认页，通过了才允许跑 S3。")
     return data
 
 
@@ -260,17 +267,10 @@ def ensure_ok(project, *, stage: str = "shots") -> dict:
     """S3 之前调用：读风格档 → 校验 → 查相似度。不通过直接 raise。
 
     返回风格档本身（`shots` 用它取 style_suffix）。
-    老剧（没有 style.json）**放行并只告警**：v2 上线前建的工程不该被强制补档，
-    它们的风格串走 profile 那一级，与今天完全一致。
+    没有 style.json 一律拦下（`require` 抛错）——风格串没有第二来源。
     """
-    from .config import get_current_project
     name = project if isinstance(project, str) else getattr(project, "name", "")
-    data = load(name)
-    if data is None:
-        import sys
-        print(f"⚠ {name} 没有 style.json，风格走 profile 那一级"
-              "（多部剧共用同一份 profile 时，画面会逐字相同）", file=sys.stderr)
-        return {}
+    data = require(name)
 
     problems = validate(data, where=f"{name}/{STYLE_NAME}")
     if problems:

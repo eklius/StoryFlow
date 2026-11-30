@@ -1,7 +1,8 @@
 """S3 分镜：文稿 → 按配音时长算出的 N 组英文分镜 JSON。
 
 **默认「三态落盘」**：本模块只负责 ① 取段并拼完整 Prompt 落
-`prompts/02_shots.md` ② 校验 LLM 返回的 JSON 原文并定稿成 `shots.json`。
+`prompts/02_shots.md`（由 base 契约层 + 题材 profile 合成） ② 校验 LLM 返回的
+JSON 原文并定稿成 `shots.json`。
 
 【2026-11-12 口径变更】
 - 镜数不再固定 80：`shot_count_for()` = round(配音实测秒 / 60 * shots_per_minute)，
@@ -33,8 +34,7 @@ from .config import PROMPTS_DIR, load_raw
 from .net import chat_completion
 from .project import Project, write_if_changed
 
-#: profile 模式下由程序追加的防乱码收尾句（写在这里 = 只有一个来源）。
-#: 老路径（`02_shots.md`）仍由模板自带这句 + `image.required_suffix` 比对，不碰。
+#: 由程序追加的防乱码收尾句（写在这里 = 只有一个来源，profile 与 base 模板都不自带）。
 NO_TEXT_TAIL = (" CRITICAL: Absolutely NO text, NO letters, NO words, "
                 "NO Chinese characters, NO signage, NO numbers anywhere in the image.")
 
@@ -431,52 +431,45 @@ def _category_targets(n: int, mix: dict | None = None) -> dict[str, int]:
     return {"prop": p, "environment": e, "character_back": n - p - e}
 
 
-def active_profile():
-    """当前剧的题材 profile；没配就返回 None（走 `02_shots.md` 老路径）。
+def active_profile(project=None):
+    """某部剧（不传 = 当前剧）的题材 profile；没配返回 None。**只查询，不报错**。
 
-    **opt-in**：只有 `user_config.json` 里写了 `shots.profile` 才生效。老工程
-    不写 = 行为与 2026-11-22 之前完全一致，不看 base/profile 一眼。
-    profile 名字打错时这里直接抛错（`shot_profile.load` 会列出可选清单）——
-    静默退回老路径才是最坏的结果：整部剧按 80 年代口径出图，事后才发现。
+    需要真跑 S3 的地方用 `require_profile()`——那里没配就该停下，不该悄悄按
+    默认口径出图。`verify_board` 这类只读复核允许拿 None。
     """
-    return shot_profile.from_config()
+    return shot_profile.from_config(getattr(project, "name", project))
 
 
-def _shot_suffix(prof, cfg: dict, project=None) -> str:
-    """出图提示词末尾要补的串（v2：三级取值，只取一个、不叠加）。
+def require_profile(project=None):
+    """要跑 S3 的地方用这个：没配题材 profile 直接抛错。
+
+    为什么必须配：题材 profile 决定镜数区间、分层配额、取段方式（cue / situation）
+    与人物词表。不配就没有可依据的契约，出图只能靠模型自由发挥。
+    """
+    prof = active_profile(project)
+    if prof is None:
+        name = getattr(project, "name", "") or ""
+        raise ValueError(
+            f"《{name}》没有配 shots.profile —— 题材 profile 是 S3 的硬前提，"
+            "没有它就没有镜数区间与分层配额。\n"
+            "  做法：在 user_config.json 里写 "
+            '{"shots": {"profile": "<题材档名>"}}，可选清单见 '
+            f"{PROMPTS_DIR / 'profiles'}。")
+    return prof
+
+
+def _shot_suffix(project) -> str:
+    """出图提示词末尾要补的串（v2.1：唯一来源就是剧级 style.json）。
 
     2026-11-30 定案（用户原话「我要求就是按照文稿的背景给风格，就是每个剧都有
-    不同的风格」）。v1 只有 profile 一级，一份 profile 被多部剧共用 → 三部剧的
+    不同的风格」）。此前 v1 只有 profile 一级，一份 profile 被多部剧共用 → 三部剧的
     提示词末尾逐字相同，图看起来自然一样。
 
-        ① 剧级 `workspace/<剧>/style.json` 的 style_suffix  ← 每剧不同，v2 新剧走这条
-        ② `prompts/profiles/<profile>.md` 的 style_suffix    ← 兜底
-        ③ `image.required_suffix`                            ← 只服务 v1 老工程
-
-    ① 和 ② 都要追加统一的 `NO_TEXT_TAIL`（模型不抄，程序补）；③ 自带完整尾巴，不追加。
+    现在没有第二级：`style.require()` 取不到风格档就直接抛错。要改风格就改
+    `workspace/<剧>/style.json`，没有别的开关能让它变。
     """
     from . import style as style_mod
-    if project is not None:
-        suf = style_mod.suffix_of(style_mod.load(project))
-        if suf:
-            return suf + NO_TEXT_TAIL
-    if prof is not None:
-        return prof.style_suffix + NO_TEXT_TAIL
-    return cfg["image"].get("required_suffix", "")
-
-
-def style_source(prof, cfg: dict, project=None) -> str:
-    """当前实际用的是哪一级风格串，给日志和 `run.bat style` 用。
-
-    取值就是 `project` / `profile` / `legacy` 三个之一，与文档 5.1.1 的
-    `style.source` 同口径。
-    """
-    from . import style as style_mod
-    if project is not None and style_mod.suffix_of(style_mod.load(project)):
-        return "project"
-    if prof is not None:
-        return "profile"
-    return "legacy"
+    return style_mod.suffix_of(style_mod.require(project)) + NO_TEXT_TAIL
 
 
 def split_into_segments(text: str, n: int) -> list[str]:
@@ -705,8 +698,7 @@ def _strip_fences(raw: str) -> str:
 def parse_llm_shots(raw: str, n: int | None, *, durations=None,
                    suffix: str = "", pools: dict | None = None,
                    mix: dict | None = None, shot_range=None,
-                   data: dict | None = None,
-                   style_fields_expected: bool = False) -> tuple[list[dict], list[str]]:
+                   data: dict | None = None) -> tuple[list[dict], list[str]]:
     """按用户规划的 JSON Schema 硬校验，返回 (规范化 shots, warnings)。
 
     严格拦截：total_shots / 条数 / shot_id 连续 / category 枚举与分层比例 /
@@ -914,18 +906,25 @@ def parse_llm_shots(raw: str, n: int | None, *, durations=None,
                 f"{counts['environment']}/{counts['character_back']}；"
                 f"配比 {', '.join(f'{k} {v:.0%}' for k, v in (mix or CATEGORY_RATIO).items())}）")
 
-    # ---- v1.2 三个新字段：整批都没有 = 老批次（放行 + 告警）；只给了一部分 = 打回 ----
-    # 为什么不一刀切必填：12/13/14 号那几批 raw 是 v1.1 时代的东西，没有这三个字段。
-    # 若直接 raise，任何一次「拿旧 raw 重落盘」都会失败，而重落盘本来就是修时间轴的正常操作。
-    # 但**同一批里有的镜给了、有的没给**，是模型漏写，不是口径不同——那种必须打回，
-    # 否则漏掉的那几镜会静悄悄退回全片一种暖光，看不出错、只觉得闷。
+    # ---- 每镜必给的三个字段（shot_size / time_of_day / light_key）----
+    # 缺一镜就打回。这三项是「全片不呆板」的落地依据，缺了 style_audit 无从核，
+    # 出图只能退回全片一种光。不再有「整批都缺 = 老批次，放行 + 告警」这条口子：
+    # 要么整批合规，要么重出这一批。
     lacking = [int(x["shot_id"]) for x in out
                if not (x.get("shot_size") and x.get("time_of_day") and x.get("light_key"))]
-    if 0 < len(lacking) < len(out):
+    if lacking:
         shown = "、".join(str(k) for k in lacking[:12]) + ("…" if len(lacking) > 12 else "")
+        bad = bad_size + bad_tod + bad_light
+        if bad:
+            why = (f"另有 {bad} 处值不在白名单里（已置空），这三项只能从下面的枚举里选，"
+                   "不能自造 `evening` / `sunset` / `extreme-wide`。")
+        elif style_attempted:
+            why = "模型只写了一部分镜，其余漏了。"
+        else:
+            why = "模型整批没写这三项。"
         raise ValueError(
-            f"{len(lacking)}/{len(out)} 镜缺 shot_size / time_of_day / light_key 之一（镜号 {shown}）。\n"
-            "这三个字段要么整批都给、要么整批都不给——只给一部分多半是写到中途忘了。\n"
+            f"{len(lacking)}/{len(out)} 镜缺 shot_size / time_of_day / light_key 之一"
+            f"（镜号 {shown}）。{why}\n"
             "枚举值：shot_size = wide / medium / close / macro；"
             "time_of_day = dawn / morning / noon / afternoon / dusk / night / timeless；"
             "light_key = cool_daylight / neutral_daylight / warm_afternoon / "
@@ -933,19 +932,6 @@ def parse_llm_shots(raw: str, n: int | None, *, durations=None,
             "补齐后再落盘。")
 
     warnings: list[str] = []
-    if len(lacking) == len(out):
-        if style_attempted:
-            warnings.append(
-                f"全部 {len(out)} 镜的 shot_size / time_of_day / light_key 都没通过白名单，"
-                "已一律置空——检查拼写：值只能用 §2.6 列出的英文单词（区分大小写不严，"
-                "但不能自造 `evening` / `sunset` / `extreme-wide` 这类）")
-        else:
-            if style_fields_expected:
-                warnings.append(
-                    f"全部 {len(out)} 镜都没有 shot_size / time_of_day / light_key："
-                    "按 v1.1 老批次处理（可以落盘，但全片的光与景别没有可核的依据）。"
-                    "本片用的是 profile 模式，提示词里明确要求这三个字段——"
-                    "多半是模型整批漏写，重出这一批比事后补更省事")
     if fixed_suffix:
         warnings.append(f"{fixed_suffix} 条 dalle_prompt 缺强制后缀，本地已一字不差补齐")
     if deduped:
@@ -1424,8 +1410,8 @@ def style_audit(shots) -> list[str]:
     3. **时段与光调打架**：夜里写了下午的斜阳、清晨写了正午的顶光；
     4. **景别连排** `MAX_SAME_SIZE_RUN` 镜以上：四个特写连排，节奏就卡住了。
 
-    没有这三个字段的老批次（v1.1 及更早）直接返回空——本地不该拿新规矩回头骂旧稿。
-    """
+    一个都没有 shot_size / time_of_day / light_key 的板子在 `parse_llm_shots` 就被打回了，
+    这里返回空只是防御手改过的 shots.json。返回空表示「无从核」。"""
     shots = list(shots)
     styled = [s for s in shots if s.get("light_key") in LIGHT_KEYS]
     if not styled:
@@ -1821,77 +1807,22 @@ def build_shots(project: Project, plan: dict, parsed: list[dict] | None) -> dict
 def build_prompt(project: Project) -> str:
     """取段 + 写 segments.json + 拼完整 Prompt。每次重拼，不用旧快照。
 
-    **两条路，由配置决定**：
+    两个硬前提，缺一个就停（不猜、不回落）：
 
-    - 没配 `shots.profile` → 老路径：读 `prompts/02_shots.md`（257 行那版），
-      程序按配音时长算 n 段附在文末。行为与 2026-11-22 之前一字不差。
-    - 配了 profile → 读 `prompts/02_shots.base.md`（契约层）+ 该 profile（题材层），
-      `timeline` 仍按 n 段切，`situation` 给全文 + 时间码，由模型自己定边界。
+    * 剧级 `style.json` —— 风格串的**唯一**来源，还要过 `ensure_ok` 的必填校验
+      与「别跟上一部剧太像」的相似度闸；
+    * `shots.profile` —— 题材档，给出镜数区间、分层配额与取段方式。
     """
-    cfg = load_raw()
-    prof = active_profile()
     if not project.script.is_file():
         raise FileNotFoundError(
             f"缺 {project.script}：先完成 polish（三态落盘或 cp 原创模式）"
         )
-    # v2：S3 之前必须过风格确认（P0-2）。有 style.json 就校验必填字段 + 与上一部剧
-    # 的相似度；没有只告警（v2 上线前的老工程不该被强制补档，走 profile 那一级）。
+    cfg = load_raw(project.name)
+    prof = require_profile(project)
     from . import style as style_mod
     style_mod.ensure_ok(project, stage="shots")
     script = project.script.read_text(encoding="utf-8").strip()
-    if prof is not None:
-        return _build_profile_prompt(project, script, prof, cfg)
-
-    n, source = _shot_count(project)
-    plan = _plan(project, script, n)
-    _write_segments(project, plan)
-    template = (PROMPTS_DIR / "02_shots.md").read_text(encoding="utf-8")
-    suffix = cfg["image"].get("required_suffix", "")
-    if suffix and suffix not in template:
-        raise ValueError("分镜模板里的强制后缀与 config.image.required_suffix 不一致")
-
-    entries: list[str] = []
-    cursor = 0.0
-    for i, seg in enumerate(plan["segments"], start=1):
-        dur = plan["durations"][i - 1]
-        entry = {"shot_id": i, "script_context": seg, "duration_seconds": dur}
-        if plan["mode"] == "srt":
-            entry.update({"start_s": round(cursor, 3),
-                          "end_s": round(cursor + dur, 3)})
-        entries.append(json.dumps(entry, ensure_ascii=False))
-        cursor += dur
-
-    targets = _category_targets(n)
-    minutes = round(plan["total_duration_s"] / 60, 3)
-
-    # v1.1：配额与三张清单复用 annotate 的现成口径，避免 02/03 两份 Prompt
-    # 给出互相矛盾的数字或白名单（原来 03 就在另一份模板里算了一遍）。
-    from . import annotate as ann_mod, catalog
-    n_climax = max(1, int(round(n * ann_mod.CLIMAX_RATIO)))
-    n_heavy = max(1, int(round(n * ann_mod.HEAVY_RATIO)))
-    # 音效配额与 03_annotate 同一口径（每 400–500 字 1 条），不再用 0.55×镜数
-    n_sfx = ann_mod.sfx_quota(len(re.findall(r"[\u4e00-\u9fff]", script)), n)
-    text = (template
-            .replace("{shot_count}", str(n))
-            .replace("{duration_minutes}", f"{minutes:g}")
-            .replace("{n_prop}", str(targets["prop"]))
-            .replace("{n_env}", str(targets["environment"]))
-            .replace("{n_char}", str(targets["character_back"]))
-            .replace("{sample_duration}", str(round(plan["durations"][0], 3)))
-            .replace("{timing_note}", _timing_note(plan, source))
-            .replace("{n_climax}", str(n_climax))
-            .replace("{n_heavy}", str(n_heavy))
-            .replace("{n_sfx}", str(n_sfx))
-            .replace("{motion_pool}", ann_mod._motion_pool())
-            .replace("{sfx_pool}", ann_mod._sfx_pool())
-            .replace("{transition_pool}",
-                     catalog.transition_pool(ann_mod._tr_pool() or None))
-            .replace("{crop_pool}", CROP_POOL_TEXT)
-            .replace("{segments}", "\n".join(entries)))
-    left = sorted(set(re.findall(r"\{[a-z_]+\}", text)))
-    if left:
-        raise ValueError(f"分镜模板还有未替换的占位符：{left}")
-    return text
+    return _build_profile_prompt(project, script, prof, cfg)
 
 
 def _mmss(sec: float) -> str:
@@ -2111,18 +2042,14 @@ def _json_example(prof, n_ref: int, sample_duration: str) -> str:
     return "```json\n" + body + "\n```" + note
 
 
-def _style_block_for(prof, project) -> str:
-    """`{style_block}` 的实际内容：剧级风格串优先，没有才用题材档那句。
+def _style_block_for(project) -> str:
+    """`{style_block}` 的实际内容：就是剧级风格串那一句（唯一来源）。
 
-    与 `_shot_suffix` 同一套优先级——Prompt 里给模型看的风格描述，和出图时
-    追加的尾巴必须是同一句，否则模型按 A 画、程序又追加 B，画面自相矛盾。
+    与 `_shot_suffix` 必须同源——Prompt 里给模型看的风格描述，和出图时追加的
+    尾巴是同一句，否则模型按 A 画、程序又追加 B，画面自相矛盾。
     """
     from . import style as style_mod
-    if project is not None:
-        suf = style_mod.suffix_of(style_mod.load(project))
-        if suf:
-            return suf
-    return prof.style_suffix
+    return style_mod.suffix_of(style_mod.require(project))
 
 
 def _build_profile_prompt(project: Project, script: str, prof, cfg: dict) -> str:
@@ -2132,8 +2059,7 @@ def _build_profile_prompt(project: Project, script: str, prof, cfg: dict) -> str
     base_path = PROMPTS_DIR / shot_profile.BASE_NAME
     if not base_path.is_file():
         raise FileNotFoundError(
-            f"缺契约层模板 {base_path}：profile 模式需要它。先把它是补齐，"
-            "或把配置里的 shots.profile 清空走老路径")
+            f"缺契约层模板 {base_path}：没有它拼不出分镜 Prompt，先把文件补回来")
     template = base_path.read_text(encoding="utf-8")
 
     if prof.is_situation:
@@ -2250,7 +2176,7 @@ def _build_profile_prompt(project: Project, script: str, prof, cfg: dict) -> str
             .replace("{casting_block}", casting.CASTING_BLOCK)
             .replace("{style_fields_block}", _style_fields_block())
             .replace("{anchor_block}", _anchor_block(project, prof))
-            .replace("{style_block}", _style_block_for(prof, project))
+            .replace("{style_block}", _style_block_for(project))
             .replace("{duration_hint}", duration_hint)
             .replace("{batch_rule}", _batch_rule(prof, n_ref))
             .replace("{json_example}", _json_example(prof, n_ref, sample_duration))
@@ -2294,35 +2220,27 @@ def _timing_note(plan: dict, source: str = "voice") -> str:
 def finalize(project: Project, raw: str, *, force: bool = False) -> dict:
     """校验 LLM 原文 → 本地强制回填字幕/时长 → 写定稿 shots.json → 标记状态。
 
-    **两种时间轴口径**（2026-11-22，由 profile 的 `cut_granularity` 决定）：
+    **时间轴口径**（由 profile 的 `cut_granularity` 决定）：
 
-    - `timeline` / 没配 profile：老行为。镜数由配音时长算好，`_plan` 按 n 段切，
-      LLM 的 `duration_seconds` 只做一致性对照（本地强制回填）。
+    - `timeline`：镜数由配音时长算好，`_plan` 按 n 段切，LLM 的
+      `duration_seconds` 只做一致性对照（本地强制回填）。
     - `situation`：镜数由模型定，边界由模型给的 `locator` / 时间码决定，
       `_situation_plan` 把边界落成 cue 组，再走同一套 `build_shots`。
     """
-    cfg = load_raw()
-    prof = active_profile()
+    cfg = load_raw(project.name)
+    prof = require_profile(project)
     script = project.script.read_text(encoding="utf-8").strip()
-    suffix = _shot_suffix(prof, cfg, project)
-    from . import style as _style_mod
-    _src = style_source(prof, cfg, project)
-    if _src == "project":
-        print(f"风格串：剧级 style.json（每剧不同）· {suffix[:60]}…")
-    elif _src == "profile":
-        print(f"风格串：题材档 {getattr(prof, 'name', '?')}（多部剧共用同一份 → 画面会像）")
-    else:
-        print("风格串：image.required_suffix（v1 老路径，写死 1980s Kodak Gold）")
+    suffix = _shot_suffix(project)
+    print(f"风格串：{suffix[:70]}…")
     pools = _director_pools(cfg)
-    mix = prof.category_mix if prof is not None else None
+    mix = prof.category_mix
     extra: list[str] = []
 
-    if prof is not None and prof.is_situation:
+    if prof.is_situation:
         data, merged_warn = merge_batches(raw)
         parsed, warnings = parse_llm_shots(
             raw, None, durations=None, suffix=suffix, pools=pools,
-            mix=mix, shot_range=prof.shot_range, data=data,
-            style_fields_expected=True)
+            mix=mix, shot_range=prof.shot_range, data=data)
         plan = _situation_plan(project, script, parsed, prof)
         _write_segments(project, plan)
         extra.extend(merged_warn)
@@ -2332,8 +2250,7 @@ def finalize(project: Project, raw: str, *, force: bool = False) -> dict:
         plan = _plan(project, script, n)
         _write_segments(project, plan)
         parsed, warnings = parse_llm_shots(
-            raw, n, durations=plan["durations"], suffix=suffix, pools=pools, mix=mix,
-            style_fields_expected=prof is not None)
+            raw, n, durations=plan["durations"], suffix=suffix, pools=pools, mix=mix)
 
     board = build_shots(project, plan, parsed)
     # 标注内嵌在 shots.json 里，build_shots 只写固定键集会把它冲掉。
@@ -2353,7 +2270,7 @@ def finalize(project: Project, raw: str, *, force: bool = False) -> dict:
                  duration_s=board["total_duration_s"],
                  has_prompts=True, mode="agent", force=force,
                  timing_mode=plan["mode"], category_counts=board["category_counts"],
-                 profile=(prof.name if prof is not None else ""))
+                 profile=prof.name)
 
     # v1.1：导演字段已经随 shots.json 落盘，S5 不再需要第二次LLM 标注。
     # from_shots 遵守「annotations.json 已存在则不覆盖」，保护人手改过的数字。
@@ -2669,20 +2586,16 @@ def retime(project: Project, *, dry_run: bool = False) -> dict:
     write_if_changed(project.shots,
                      json.dumps(board, ensure_ascii=False, indent=2))
 
-    state = project.state()
-    info = dict(state.get("shots") or {})
-    info.update({"done": True, "count": n,
+    info = dict(project.state().get("shots") or {})
+    info.update({"count": n,
                  "duration_s": board["total_duration_s"],
                  "has_prompts": True, "timing_mode": plan["mode"],
                  "category_counts": board["category_counts"],
                  "retimed": True})
-    state["shots"] = info
-    stale = [k for k in ("draft",)
-             if (state.get(k) or {}).get("done")]
+    project.set_status("shots", "done", **info)
+    stale = [k for k in ("draft",) if project.stage_status(k) == "done"]
     for k in stale:
-        state[k] = {"done": False,
-                    "reason": "时间轴重算过，旧产物的时长是上一版字幕的时刻"}
-    project._write_state(state)
+        project.unmark(k, reason="时间轴重算过，旧产物的时长是上一版字幕的时刻")
     res["stale"] = stale
     return res
 

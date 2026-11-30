@@ -1,8 +1,8 @@
 # 分镜 profile 参数表（`prompts/profiles/`）
 
 > 状态：2026-11-22 落地。**程序已读取本目录**（`silver_radio/shot_profile.py`）。
-> 启用方式：`workspace/<剧>/user_config.json` 里写 `"shots": {"profile": "<名>"}`；
-> 不写这个键 = 走老路径 `prompts/02_shots.md`，行为与改造前完全一致（opt-in）。
+> 必填项：`workspace/<剧>/user_config.json` 里写 `"shots": {"profile": "<名>"}`；
+> 不写这个键 = S3 直接报错（`shots.require_profile`），没有可回落的旧模板。
 > 一个 profile = 一部剧的“视觉与切分口径”，20–40 行，不含任何契约规则（那些在 `02_shots.base.md`）。
 > 新增题材的判断顺序：**先看能不能改现成 profile 的 1–2 个值 → 不能才新建文件**。
 
@@ -12,7 +12,7 @@
 |---|---|---|---|---|
 | `name` | str | 文件名同名，如 `realist-contemporary` | 程序（状态记录 `shots.profile`） | 报错 |
 | `label` | str | 人看的中文名 | 文档/日志 | 用 `name` |
-| `style_suffix` | str | 一段英文，逐条追加到 `dalle_prompt` 末尾 | `shots.finalize`（替代 `image.required_suffix`） | 用 `image.required_suffix`（老行为） |
+| `style_suffix` | str | 一段英文，逐条追加到 `dalle_prompt` 末尾 | **已不参与出图**（只认剧级 `style.json`），保留作历史记录 | 可缺省 |
 | `category_mix` | dict | `{prop: .30, environment: .50, character_back: .20}`，三者相加 ≈ 1（±0.02） | `_category_targets()`（替代 `shots.py:56` 常量） | 30/50/20 |
 | `category_semantics` | str | 三类各一句“这类拍什么”，注入 base §3 | 拼 Prompt | 用现役举例（信件/大院/背影） |
 | `cut_granularity` | enum | `timeline` / `situation` | 拼 Prompt（§2 分叉）+ `finalize`（校验分支） | `timeline` |
@@ -28,7 +28,7 @@
 
 ## 校验规则（写进代码时的硬约束）
 
-1. `style_suffix` 必须是**一条完整英文从句**（以 `.` 结尾），不许含 `{` `}`；不许写防乱码/防文字那类收尾句
+1. `style_suffix` 若保留，必须是**一条完整英文从句**（以 `.` 结尾），不许含 `{` `}`；不许写防乱码/防文字那类收尾句
    （由 base 统一追加）。胶片品牌只允许已经实测过的（目前仅 Kodak Gold 200），新品牌要先小批试出图再写进来。
 2. `category_mix` 三项相加在 `[0.98, 1.02]`，每项 `>= 0.05`；`prop + character_back` 不得同时为 0（否则没人/没物，只剩空镜）。
 3. `cut_granularity = situation` 时 `shot_range` 必填，且 `shot_range[1] <= 2 * shot_range[0]`（防“60–300”这种等于没限）。
@@ -45,7 +45,7 @@
 
 | profile | 从哪来 | 说明 |
 |---|---|---|
-| `era-1980s` | 现役 `prompts/02_shots.md` 的隐含设定 | 80 年代年代戏 / 民间奇案向，30/50/20，`timeline` 切分 |
+| `era-1980s` | 旧单一模板的隐含设定 | 80 年代年代戏 / 民间奇案向，30/50/20，`timeline` 切分 |
 | `realist-contemporary` | 65 镜实测稿 | 当代北方工业城市、冷灰低饱和，POV40/背影40/微距20，`situation` 切分 |
 | `realist-elder-family` | 2026-11-23 为银发赛道新建（首个用户 `11_十年账`） | 养老家庭，**风格串只写光与色不写地点**（避免「工业城市」污染农村场景），切分与比例沿用上一个；`shot_range [33, 62]` 按含第 4 类切点的新密度定标 |
 
@@ -57,13 +57,11 @@
 提示词末尾逐字相同。用户 2026-11-30 定案「风格按文稿背景走，每部剧都不一样」，
 落地办法是在剧级加一份 `workspace/<剧>/style.json`。
 
-**取值优先级（只取一个，不叠加）**：
+**唯一来源（v2.1 起，2026-11-30）**：出图风格串只认剧级 `style.json` 的那一句。
+本文件里的 `style_suffix` 已不参与出图，留着只为记录这一档的历史口径；
+`image.required_suffix` 随旧模板一起废弃。没有 `style.json` 就不许跑 S3、不许出封面。
 
-    ① 剧级 workspace/<剧>/style.json 的 style_suffix   ← v2 新剧走这条
-    ② 本文件（profile）的 style_suffix                  ← 兜底
-    ③ image.required_suffix                             ← 只服务 v1 老工程（写死 1980s）
-
-代码在 `silver_radio/style.py`，日志会打印 `style.source = project|profile|legacy`。
+代码在 `silver_radio/style.py`（`require()` 取档、`ensure_ok()` 把关）。
 
 **`style.json` 六个必填位**（`run.bat style <剧> --check` 会逐条校验）：
 
