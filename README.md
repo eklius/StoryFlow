@@ -19,7 +19,8 @@ StoryFlow\
 [成稿 .txt]
   ↓ polish --original      只归一化 + 体检 + 落定稿，不调 LLM
 [script.txt]  ──────────────  同时是配音文本
-  ↓ voice                  IndexTTS 克隆合成 → voice.wav + voice.srt
+  ↓ voice                  IndexTTS 克隆合成 → voice.wav + voice.srt（时长是时间轴基准）
+  ↓ style                  读文稿推画面风格 → style.json → ★人工确认后才许切镜
   ↓ prompt/check shots     分镜 → shots.json
   ↓ images                 每镜一张 2560×1440 胶片图
   ↓ annotate               运镜 / 转场 / 音效落点（S3 导演字段自动算）
@@ -47,9 +48,12 @@ py -m pip install -e ".[image,draft,zh]"      # 只要 CLI 就装 `-e .`
 ## 跑一部剧
 
 ```bash
-run.bat init 11_十年账 --source input/十年账.txt --voice 老年女1号
+run.bat init 11_十年账 --source input/十年账.txt --voice 老年女1号 --profile realist-elder-family
 run.bat polish 11_十年账 --original
 run.bat voice 11_十年账
+run.bat style 11_十年账 --template            # 出 style.json 空模板（6 个必填位）
+                                              # ← agent 读完 script.txt 填，人在确认页点头
+run.bat style 11_十年账                       # 打确认页；--check 只返回退出码
 run.bat prompt 11_十年账 shots                # 落 prompts/02_shots.md
 run.bat check  11_十年账 shots 分镜.json       # 校验 + 落盘
 run.bat images 11_十年账 --limit 3            # 先小样
@@ -62,22 +66,30 @@ run.bat check  11_十年账 packaging 包装.json
 run.bat content 11_十年账                     # 缩略图 + 文案 + 标题候选
 ```
 
+不想一条条敲就用协调器，按序推进、跳过已完成、遇到要模型写正文的那三步只拼 Prompt 就停：
+
+```bash
+run.bat flow 11_十年账 --dry-run              # 先看它会做什么，不写任何文件
+run.bat flow 11_十年账 --stop-before images   # 跑到分镜为止
+```
+
 `run.bat` 自己 `cd /d "%~dp0"`，在哪个目录调用都行。`run.bat --help` 是全部子命令。
 
 ## 阶段与产物
 
 | 阶段 | 命令 | 产物 | 说明 |
 |---|---|---|---|
-| S0 建工程 | `init` | `workspace/<剧>/` | `--voice` 必填，不指定会吃出厂男声 |
+| S0 建工程 | `init` | `workspace/<剧>/` | `--voice` 与 `--profile` 必填；不指定音色会吃出厂男声 |
 | S1 归一化 | `polish --original` | `script.txt` | 主线：只体检不改写。LLM 改写是备用线 `prompt/check polish` |
 | S2 配音 | `voice` | `voice.wav` + `voice.srt` | 时长是全片时间轴基准；末尾自动拉响度 |
+| S3 前置 | `style` | `style.json` | **人工关卡**：风格由 agent 读文稿推，人点头后才许切镜 |
 | S3 分镜 | `prompt/check shots` | `shots.json` | `shots.batch_size>0` 时按批输出 |
 | S4 出图 | `images` | `images/001.png…` | 2560×1440，断点续跑，已存在跳过 |
 | S5 标注 | `annotate` | 内嵌进 `shots.json` | 由 S3 导演字段自动算，不调 LLM |
 | S6 草稿 | `draft` | `edit_plan.json` + 剪映草稿 | 约 10 秒，不花钱 |
 | 包装 | `prompt/check packaging` → `content` | `content/发布文案.txt`、`缩略图.png` | 标题 + 三行字 + 章节时间轴 |
 
-辅助命令：`status`、`config`、`risk`、`oral`、`dedup`、`rename`、`rework`、`publish`、`retime`、`srt`、`parts`、`clean`、`sample`、`loudnorm`、`sweep`、`chapters`、`cover`。逐条见 skill 的 `references/stages.md`。
+辅助命令：`flow`（按序推进）、`style`（风格档）、`status`、`config`、`risk`、`oral`、`dedup`、`rename`、`rework`、`publish`（上线标记 + 冻结，不是发布包）、`retime`、`srt`、`parts`、`clean`、`sample`、`loudnorm`、`sweep`、`chapters`、`cover`。逐条见 skill 的 `references/stages.md`。
 
 ## 几条不能碰的约束
 
@@ -89,16 +101,23 @@ run.bat content 11_十年账                     # 缩略图 + 文案 + 标题�
 6. **音效只有 5 个标签可选**：`edit.sfx.pick_rules` 是白名单，池里其余 16 条不许选；开场 `opener` 由程序兜底。
 7. **定稿只能由 `check` 写**：手抄模型原文进 `shots.json` 会绕过全部硬校验（镜数、时长零差、文案覆盖率）。
 8. **不许有静止画面**：运镜接力链保证同图接缝连续，逐刀变速。改 `edit.motion.*` 后要重出草稿看 `--dry-run` 摘要。
+9. **画面风格串只有一个来源**：`workspace/<剧>/style.json` 的 `style_suffix`，正片（`shots`）与封面海报（`packaging`）取的是同一句。每部剧不同、按文稿背景推，由 agent 提、人点头。没有这个文件，S3 和封面都拼不出 Prompt——这是硬闸，不是告警。
 
 ## 配置
 
-两层，**剧级盖系统级**：
+三层，**下层盖上层**：
 
-- 系统级 `app/config/def_config.json`：全频道标准，同时是新建剧的模板。
-- 剧级 `workspace/<剧>/user_config.json`：建工程时整份复制，之后独立演化。
-- 改系统级只影响以后新建的剧，老剧保持自己那份快照。改完用 `run.bat config <剧>` 核实合并结果。
+| 层 | 文件 | 放什么 |
+|---|---|---|
+| 系统级 | `app/config/def_config.json` | 并发、倍率、字号、成本这类系统数值；改它所有剧立刻生效 |
+| 品牌级 | `app/config/brands/<品牌>.json` | 这台频道是谁：受众、默认音色、默认题材档、缩略图基调 |
+| 剧级 | `workspace/<剧>/user_config.json` | **只写覆盖项**：`brand`、`shots.profile`、以及本剧跟默认不一样的键 |
 
-键的含义以 `def_config.json` 里的 `_xxx说明` 为准（90+ 条内联说明）。
+- 剧级 `brand` 与 `shots.profile` 是**必填**，缺了直接报错并列可选清单，不会静默退回默认。
+- 密钥与本机路径（`image.api_key`、`jianying.*`、`ffmpeg.*`）只写系统级，不写进剧级目录——单独分享 `workspace/<剧>/` 不会泄密。
+- 改完用 `run.bat config <剧>` 核实合并结果，别只看某一份文件。
+
+键的含义以 `def_config.json` 里的 `_xxx说明` 为准（90+ 条内联说明）。`image.required_suffix` 与 `packaging.style_suffix` 已废弃（看着还在，改它没有效果），风格串只认剧级 `style.json`。
 
 ## LLM 阶段
 
@@ -116,5 +135,6 @@ run.bat check  <剧> shots raw/02_shots.json
 ## 文档
 
 - `README.md`（本文）：是什么、怎么跑。
-- `WORKFLOW.md`：数据契约——工程目录、state、edit_plan 的字段与口径。
-- skill `~/.workbuddy/skills/StoryFlow/`：操作手册与排障（`stages.md` / `recover.md` / `pitfalls.md`，外加 `scripts/preflight.py`）。
+- `WORKFLOW.md`：数据契约——工程目录、state、`edit_plan` 的字段与口径。
+- `git/gitpush.md`：推送命令与坑（token 走 `git/token.txt`，不入库）。
+- skill `~/.workbuddy/skills/StoryFlow/`（**不在本仓库**，是 agent 侧的操作手册）：`SKILL.md` 总纲、`references/stages.md` 逐阶段命令、`references/pitfalls.md` 排障、`references/config.md` 与 `references/schemas/`（由 `app/tools/export_v2_docs.py` 从代码导出，不手抄）、`scripts/preflight.py` 装机器自检。
