@@ -600,7 +600,8 @@ def finalize_original(project: Project, *, from_path=None, force: bool = False,
 
 
 def run(project: Project, *, dry_run: bool = False, source_override=None,
-        force: bool = False, original: bool = False, from_path=None) -> dict:
+        force: bool = False, original: bool = False, rewrite: bool = False,
+        from_path=None) -> dict:
     """S1 入口。
 
     `original=True`（CLI `polish --original`）走**原创模式**：稿件已经在外面写好了
@@ -608,6 +609,17 @@ def run(project: Project, *, dry_run: bool = False, source_override=None,
     为什么单独一条路：原创稿没有「原文」可对照，`build_prompt` 的 `require(source)`
     会让流程根本起不来；而字数下限、事实锁定、与原文重合度这三道关卡本来也都只对
     「改写」有意义。
+
+    `rewrite=True`（CLI `polish --rewrite`）是**覆盖 script.txt 的显式许可**。
+    v2 起，`script.txt` 已存在时：
+    - `api` / `cli` 模式**直接拒绝**（不拒绝就是花一次 API 钱、把已定稿覆盖掉，
+      下游配音/分镜/成片全部对不上，而且没有任何提示）；
+    - `agent` 模式只拼 Prompt、不落盘（`llmstage.drive` 的 skipped 分支），
+      要真落盘同样得 `--force` 或 `--rewrite`。
+
+    为什么要在这一步设闸：2026-11 有过一次「想看看 Prompt 长什么样，敲了
+    `polish <剧>`，script.txt 被悄悄换掉」——Prompt 和定稿是两件事，不能因为
+    敲了一条不花钱的命令就把稿子改掉。
     """
     if original:
         if source_override:
@@ -625,11 +637,19 @@ def run(project: Project, *, dry_run: bool = False, source_override=None,
             project, "polish",
             build_prompt=lambda: build_prompt(project, source_override=source_override),
             has_final=project.script.is_file(),
-            dry_run=dry_run, force=force,
+            dry_run=dry_run, force=force or rewrite,
             source_override=source_override,
         )
 
     # api / cli：直接调 OpenAI 兼容通道。原文同样落盘存档，走同一套校验与定稿。
+    # 闸门放在调 API **之前**：这里一旦跑起来就是花钱 + 覆盖定稿，事后再拦没意义。
+    if project.script.is_file() and not (force or rewrite) and not dry_run:
+        raise ValueError(
+            f"{project.script} 已存在，重跑 S1 会覆盖它，"
+            "下游配音 / 分镜 / 成片会全部对不上。\n"
+            "  确实要重写：加 --rewrite（或 --force）。\n"
+            "  稿件已经写好、只想归一化落盘：用 --original。\n"
+            "  只想看看 Prompt：加 --dry-run。")
     prompt = build_prompt(project, source_override=source_override)
     project.save_prompt("polish", prompt)
     if dry_run:

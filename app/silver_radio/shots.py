@@ -442,15 +442,41 @@ def active_profile():
     return shot_profile.from_config()
 
 
-def _shot_suffix(prof, cfg: dict) -> str:
-    """出图提示词末尾要补的串。
+def _shot_suffix(prof, cfg: dict, project=None) -> str:
+    """出图提示词末尾要补的串（v2：三级取值，只取一个、不叠加）。
 
-    profile 模式 = 题材风格串 + 统一防乱码句（模型不抄，程序追加）；
-    老路径 = `image.required_suffix`（模板已让模型自己抄一遍，这里只做兜底补齐）。
+    2026-11-30 定案（用户原话「我要求就是按照文稿的背景给风格，就是每个剧都有
+    不同的风格」）。v1 只有 profile 一级，一份 profile 被多部剧共用 → 三部剧的
+    提示词末尾逐字相同，图看起来自然一样。
+
+        ① 剧级 `workspace/<剧>/style.json` 的 style_suffix  ← 每剧不同，v2 新剧走这条
+        ② `prompts/profiles/<profile>.md` 的 style_suffix    ← 兜底
+        ③ `image.required_suffix`                            ← 只服务 v1 老工程
+
+    ① 和 ② 都要追加统一的 `NO_TEXT_TAIL`（模型不抄，程序补）；③ 自带完整尾巴，不追加。
     """
+    from . import style as style_mod
+    if project is not None:
+        suf = style_mod.suffix_of(style_mod.load(project))
+        if suf:
+            return suf + NO_TEXT_TAIL
     if prof is not None:
         return prof.style_suffix + NO_TEXT_TAIL
     return cfg["image"].get("required_suffix", "")
+
+
+def style_source(prof, cfg: dict, project=None) -> str:
+    """当前实际用的是哪一级风格串，给日志和 `run.bat style` 用。
+
+    取值就是 `project` / `profile` / `legacy` 三个之一，与文档 5.1.1 的
+    `style.source` 同口径。
+    """
+    from . import style as style_mod
+    if project is not None and style_mod.suffix_of(style_mod.load(project)):
+        return "project"
+    if prof is not None:
+        return "profile"
+    return "legacy"
 
 
 def split_into_segments(text: str, n: int) -> list[str]:
@@ -1808,6 +1834,10 @@ def build_prompt(project: Project) -> str:
         raise FileNotFoundError(
             f"缺 {project.script}：先完成 polish（三态落盘或 cp 原创模式）"
         )
+    # v2：S3 之前必须过风格确认（P0-2）。有 style.json 就校验必填字段 + 与上一部剧
+    # 的相似度；没有只告警（v2 上线前的老工程不该被强制补档，走 profile 那一级）。
+    from . import style as style_mod
+    style_mod.ensure_ok(project, stage="shots")
     script = project.script.read_text(encoding="utf-8").strip()
     if prof is not None:
         return _build_profile_prompt(project, script, prof, cfg)
@@ -2081,6 +2111,20 @@ def _json_example(prof, n_ref: int, sample_duration: str) -> str:
     return "```json\n" + body + "\n```" + note
 
 
+def _style_block_for(prof, project) -> str:
+    """`{style_block}` 的实际内容：剧级风格串优先，没有才用题材档那句。
+
+    与 `_shot_suffix` 同一套优先级——Prompt 里给模型看的风格描述，和出图时
+    追加的尾巴必须是同一句，否则模型按 A 画、程序又追加 B，画面自相矛盾。
+    """
+    from . import style as style_mod
+    if project is not None:
+        suf = style_mod.suffix_of(style_mod.load(project))
+        if suf:
+            return suf
+    return prof.style_suffix
+
+
 def _build_profile_prompt(project: Project, script: str, prof, cfg: dict) -> str:
     """base（契约）+ profile（题材）→ 一份完整 Prompt。"""
     from . import annotate as ann_mod, catalog
@@ -2206,7 +2250,7 @@ def _build_profile_prompt(project: Project, script: str, prof, cfg: dict) -> str
             .replace("{casting_block}", casting.CASTING_BLOCK)
             .replace("{style_fields_block}", _style_fields_block())
             .replace("{anchor_block}", _anchor_block(project, prof))
-            .replace("{style_block}", prof.style_suffix)
+            .replace("{style_block}", _style_block_for(prof, project))
             .replace("{duration_hint}", duration_hint)
             .replace("{batch_rule}", _batch_rule(prof, n_ref))
             .replace("{json_example}", _json_example(prof, n_ref, sample_duration))
@@ -2260,7 +2304,15 @@ def finalize(project: Project, raw: str, *, force: bool = False) -> dict:
     cfg = load_raw()
     prof = active_profile()
     script = project.script.read_text(encoding="utf-8").strip()
-    suffix = _shot_suffix(prof, cfg)
+    suffix = _shot_suffix(prof, cfg, project)
+    from . import style as _style_mod
+    _src = style_source(prof, cfg, project)
+    if _src == "project":
+        print(f"风格串：剧级 style.json（每剧不同）· {suffix[:60]}…")
+    elif _src == "profile":
+        print(f"风格串：题材档 {getattr(prof, 'name', '?')}（多部剧共用同一份 → 画面会像）")
+    else:
+        print("风格串：image.required_suffix（v1 老路径，写死 1980s Kodak Gold）")
     pools = _director_pools(cfg)
     mix = prof.category_mix if prof is not None else None
     extra: list[str] = []

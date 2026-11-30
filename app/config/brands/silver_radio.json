@@ -1,0 +1,53 @@
+{
+  "_说明": "【品牌档·2026-11-30 v2 新建】一个频道 = 一份品牌档。回答的是「这台频道是谁」：叫什么名、给谁听、用哪个包、默认用哪个音色、缩略图什么基调、新建剧默认用哪个题材档。**这里只放品牌身份与默认值，不放系统数值**——并发/语速倍率/字号/成本这些的唯一口径仍然是 config/def_config.json，两处都写必然漂成两份。加载顺序：def_config ← 本档 ← workspace/<剧>/user_config.json，所以剧级永远能盖掉本档。",
+  "brand_id": "silver_radio",
+  "label": "銀發電台",
+
+  "channel": {
+    "_说明": "频道名与听众画像。channel_name 会出现在发布文案抬头；audience 进 packaging 的 Prompt，决定标题与缩略图的口吻。",
+    "name": "銀發電台",
+    "package": "silver_radio",
+    "slogan": "",
+    "logo_track": true,
+    "audience": "台湾 60 岁以上男性听众。极度偏爱正体中文、传统善恶因果、老辈禁忌、民间大案奇闻、时代沧桑感；极度反感轻浮低幼的网络短视频腔调。老花眼，字必须大而清楚。"
+  },
+
+  "locale": {
+    "_说明": "输出语种。只影响稿件与字幕的显示文本，不碰配音读音（IndexTTS 读的是 script.txt 简体原文）。",
+    "subtitle_variant": "zh-Hant-TW",
+    "script_language": "zh-Hant-TW"
+  },
+
+  "voice": {
+    "_说明": "音色白名单。**语速倍率不写在这里**：唯一口径是 def_config.json → voice.indextts.voice_speed（跟音色绑，不跟剧绑）。在这里再写一份倍率，改一处忘一处就是账实不符。",
+    "engine": "indextts",
+    "allowed_voices": ["老年国保", "老年女1号"],
+    "default_voice": "老年国保",
+    "loudness_target": -16
+  },
+
+  "image": {
+    "_说明": "出图引擎参数。并发与尺寸这里给的是品牌默认；剧级可覆盖。单张成本看 def_config.json → cost.cny_per_image（顶层键，不在这里）。",
+    "engine": "gpt-image",
+    "model": "gpt-image-2.6-sunburst-4k",
+    "size": "2560x1440",
+    "concurrency": 10
+  },
+
+  "cover": {
+    "_说明": "缩略图基调。cover_prefix 是英文首句；cover_layout 是左右分栏比例（50/50 或 33/67）。**注意**：具体一部剧用哪一句画面风格，由该剧的 style.json 决定，本档只管「海报的大基调」。",
+    "cover_prefix": "A restrained, award-winning cinematic Chinese realist drama film poster, 16:9 widescreen composition.",
+    "cover_layout": "33/67",
+    "text_variant": "zh-Hant-TW"
+  },
+
+  "edit": {
+    "_说明": "剪辑侧的品牌级默认。sfx_enabled 是 v1 在 2026-11-25 定下的：默认关音效池，要恢复就改剧级 true。",
+    "sfx_enabled": false
+  },
+
+  "defaults": {
+    "_说明": "新建剧（init）时的默认值。shots_profile 必须有值——空着就报错并列可选清单，绝不允许静默走老路径（老路径会追加 1980s Kodak Gold 尾巴，那是「每部剧风格都一样」的老病根）。",
+    "shots_profile": "realist-elder-family"
+  }
+}

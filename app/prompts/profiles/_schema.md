@@ -48,3 +48,41 @@
 | `era-1980s` | 现役 `prompts/02_shots.md` 的隐含设定 | 80 年代年代戏 / 民间奇案向，30/50/20，`timeline` 切分 |
 | `realist-contemporary` | 65 镜实测稿 | 当代北方工业城市、冷灰低饱和，POV40/背影40/微距20，`situation` 切分 |
 | `realist-elder-family` | 2026-11-23 为银发赛道新建（首个用户 `11_十年账`） | 养老家庭，**风格串只写光与色不写地点**（避免「工业城市」污染农村场景），切分与比例沿用上一个；`shot_range [33, 62]` 按含第 4 类切点的新密度定标 |
+
+---
+
+## 剧级风格串 `style.json`（v2 新增，2026-11-30）
+
+上面讲的 `style_suffix` 是**题材档**的口径，一份 profile 被多部剧共用 → 那些剧的出图
+提示词末尾逐字相同。用户 2026-11-30 定案「风格按文稿背景走，每部剧都不一样」，
+落地办法是在剧级加一份 `workspace/<剧>/style.json`。
+
+**取值优先级（只取一个，不叠加）**：
+
+    ① 剧级 workspace/<剧>/style.json 的 style_suffix   ← v2 新剧走这条
+    ② 本文件（profile）的 style_suffix                  ← 兜底
+    ③ image.required_suffix                             ← 只服务 v1 老工程（写死 1980s）
+
+代码在 `silver_radio/style.py`，日志会打印 `style.source = project|profile|legacy`。
+
+**`style.json` 六个必填位**（`run.bat style <剧> --check` 会逐条校验）：
+
+| 键 | 类型 | 要求 |
+|---|---|---|
+| `place_era` | str | 地方 + 年代，写实物不写抽象词。按**文稿**判，判不出按当代城市 |
+| `place_era_negative` | str | 不能出现什么（反查用），如「不能画土砖房、炕、农村院子」 |
+| `lights` | list | 3–4 种 `{light_key, share}`，`light_key` 只能取 `shots.LIGHT_KEYS` 那七个；share 合计 ≈1；暖调合计 ≤60% |
+| `color_mood` | str | 颜色 + 情绪，一句话 |
+| `character_lock` | dict | `{角色: 英文锁定句}`，年龄 + 国别/地区 + 城乡 + 肤色皱纹 + 发型 + 衣着 + 配饰 + three-quarter profile |
+| `key_props` | list | 本剧独有的 3–5 个道具 |
+| `style_suffix` | str | **一条完整英文从句，`.` 结尾，无 `{}`，无防文字句，必须带年代锚**（present-day / 1990s / 1980s） |
+
+可选：`cover_scene`（封面场景一句话）、`series`（系列续集写前作剧名，相似度上限从
+75% 放宽到 85%）、`diff_vs_previous.changed`（换了哪几项，给确认页用）。
+
+**硬闸**：本剧 `style_suffix` 与 workspace 里上一部剧的词袋 Jaccard **> 75%** 直接报
+`STYLE_TOO_SIMILAR`，S3 拒绝开跑。改法只有一条——真的换地方/年代/季节/光位/色温/
+材质/构图密度里的三项以上。
+
+**注意 `prompts/00_style.md` 不是这个**：那份是**文风样例**（洗稿语感），与画面风格串无关，
+不要往里写画面描述。

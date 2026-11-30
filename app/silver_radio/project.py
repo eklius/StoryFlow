@@ -27,7 +27,8 @@
         cover.png           缩略图（模型连字一起画的那张）
         content/            一键生成的发布成品：发布文案.txt + 缩略图.png（只放这两个）
         state.json          每步完成状态（断点续跑靠它）
-        user_config.json    本剧配置（剧级，新建时整份复制 config/def_config.json）
+        user_config.json    本剧配置（剧级，v2 起只存覆盖项 + 品牌名）
+        style.json          剧级风格串（v2：5 个空 + 1 句英文风格 + 差异记录）
 
 **发给模型的 Prompt**、**模型返回原文**、**校验后的定稿**是三份不同的文件
 （`prompts/<kind>.md` / `raw/<kind>.*` / 定稿），下游只读定稿，不会长出第二套文本。
@@ -65,7 +66,20 @@ def write_if_changed(path: Path, text: str) -> bool:
     path.write_text(text, encoding="utf-8")
     return True
 
-STAGES = ("polish", "voice", "shots", "images", "draft")
+STAGES = ("polish", "voice", "shots", "images", "annotate", "draft",
+          "packaging", "publish")
+
+#: 阶段状态只允许这 5 种（v2 定案）。`done` 与老的 `done: true` 布尔字段并存写，
+#: 这样 v1 的读取方（GUI、旧脚本、人肉看 json）不会因为多了个 status 就失灵。
+STATUSES = ("pending", "in_progress", "done", "failed", "waiting_user_pick")
+
+_STATUS_MARK = {
+    "done": "[OK]",
+    "in_progress": "[..]",
+    "failed": "[!!]",
+    "waiting_user_pick": "[??]",
+    "pending": "[  ]",
+}
 
 
 class Project:
@@ -183,12 +197,12 @@ class Project:
         return p.read_text(encoding="utf-8-sig")
 
     # ---- 生命周期 ----
-    def init(self, source: Path | None = None) -> "Project":
+    def init(self, source: Path | None = None, *, brand: str = "") -> "Project":
         for d in (self.root, self.images, self.prompts, self.raw, self.draft):
             d.mkdir(parents=True, exist_ok=True)
-        # 建工程即建剧级配置：从系统级 def_config 整份复制一份（剔密钥与本机路径），
-        # 之后这部剧独立演化——改 def 只影响以后新建的剧。
-        ensure_project_config(self.name)
+        # 建工程即建剧级配置。v2（2026-11-30）起只写覆盖骨架 + 品牌名，
+        # 不再整份复制 def_config——见 config.ensure_project_config 的说明。
+        ensure_project_config(self.name, brand=brand)
         if source is not None:
             if not source.is_file():
                 raise FileNotFoundError(f"原始故事不存在：{source}")
@@ -203,10 +217,31 @@ class Project:
             raise FileNotFoundError("缺前置产物：" + "；".join(missing))
 
     # ---- 状态 ----
+    # v2（2026-11-30）起，state.json 的阶段记录是三字段并存：
+    #   {"done": true, "status": "done", "at": "...", ...原有附加字段}
+    # 为什么保留 `done`：GUI、旧脚本、以及人肉看 json 都按 `done` 判断，多一个
+    # status 就失灵是不值得的；`status` 只是把「没跑 / 在跑 / 完成 / 失败 / 等用户挑」
+    # 这五种区分开——v1 只有 done 布尔，做不到「等用户挑标题」这种中间态。
+    #
+    # **新旧两种结构都能读**：v2 一度设想过 `{"stages": {polish: {...}}, "skill_version": x}`
+    # 的嵌套结构。读到嵌套就展平（stages 内的键提到顶层，其他元数据原样保留），
+    # 写回时统一按扁平写。15 号这类老工程本来就是扁平七段，走的也是同一条路，
+    # 因此 **禁止**在读取处加任何格式校验——读到不认识的键就原样带着，不要报错。
     def _read_state(self) -> dict:
         if not self.state_file.is_file():
             return {}
-        return json.loads(self.state_file.read_text(encoding="utf-8"))
+        try:
+            raw = json.loads(self.state_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return {}
+        if not isinstance(raw, dict):
+            return {}
+        stages = raw.get("stages")
+        if isinstance(stages, dict):
+            flat = {k: v for k, v in raw.items() if k != "stages"}
+            flat.update(stages)          # stages 里的阶段记录优先
+            return flat
+        return raw
 
     def _write_state(self, data: dict) -> None:
         self.state_file.write_text(
@@ -215,14 +250,42 @@ class Project:
 
     def mark(self, stage: str, **info) -> None:
         state = self._read_state()
-        state[stage] = {"done": True, **info}
+        state[stage] = {"done": True, "status": "done", **info}
         self._write_state(state)
 
     def unmark(self, stage: str, *, reason: str = "") -> None:
         """把某阶段退回未完成（清除产物后用，例如 S5 清除标注）。"""
         state = self._read_state()
-        state[stage] = {"done": False, "reason": reason} if reason else {"done": False}
+        state[stage] = ({"done": False, "status": "pending", "reason": reason}
+                        if reason else {"done": False, "status": "pending"})
         self._write_state(state)
+
+    def set_status(self, stage: str, status: str, **info) -> None:
+        """直接写一个阶段状态（五种之一）。`done` 布尔跟着 status 同步。"""
+        if status not in STATUSES:
+            raise ValueError(f"阶段状态只能是 {STATUSES}，收到 {status!r}")
+        state = self._read_state()
+        cur = state.get(stage) if isinstance(state.get(stage), dict) else {}
+        merged = {**cur, **info, "status": status, "done": status == "done"}
+        state[stage] = merged
+        self._write_state(state)
+
+    def stage_status(self, stage: str) -> str:
+        """某阶段的状态。老记录没有 status 时按 `done` 推（done→done，否则 pending）。"""
+        rec = self._read_state().get(stage)
+        if not isinstance(rec, dict):
+            return "pending"
+        s = str(rec.get("status") or "").strip()
+        if s in STATUSES:
+            return s
+        return "done" if rec.get("done") else "pending"
+
+    def next_pending(self) -> str:
+        """按 STAGES 顺序找第一个没 done 的阶段（断点续跑用）。全做完返回空串。"""
+        for stage in STAGES:
+            if self.stage_status(stage) != "done":
+                return stage
+        return ""
 
     def state(self) -> dict:
         return self._read_state()
@@ -266,8 +329,15 @@ class Project:
                          + (f"（{pub['note']}）" if pub.get("note") else "")
                          + " — 稿件已冻结，洗稿与返工需先解冻")
         for stage in STAGES:
-            done = bool(state.get(stage, {}).get("done"))
-            lines.append(f"  {'[OK]' if done else '[  ]'} {stage}")
+            status = self.stage_status(stage)
+            mark = _STATUS_MARK.get(status, "[  ]")
+            extra = ""
+            rec = state.get(stage)
+            if status == "failed" and isinstance(rec, dict) and rec.get("reason"):
+                extra = f"  ← {rec['reason']}"
+            elif status == "waiting_user_pick" and isinstance(rec, dict) and rec.get("hint"):
+                extra = f"  ← {rec['hint']}"
+            lines.append(f"  {mark} {stage}{extra}")
         if self.shots.is_file():
             shots = json.loads(self.shots.read_text(encoding="utf-8"))["shots"]
             lines.append(f"  分镜 {len(shots)} 组")

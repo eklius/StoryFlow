@@ -91,6 +91,7 @@ def _run_stage(stage: str, p: Project, args) -> dict:
         return polish.run(p, dry_run=args.dry_run,
                           source_override=args.source or None, force=args.force,
                           original=getattr(args, "original", False),
+                          rewrite=getattr(args, "rewrite", False),
                           from_path=getattr(args, "from_file", "") or None)
     if stage == "voice":
         # 第一行就把音色和语速打出来：S2 不可逆，跑 50 分钟才发现配错音色
@@ -213,6 +214,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--original", action="store_true",
         help="原创模式：稿件已由上游写好，只做归一化 + 体检 + 写 script.txt（不调 LLM、不比对原文）")
     parsers["polish"].add_argument(
+        "--rewrite", action="store_true",
+        help="明确允许重写 script.txt。script.txt 已存在时，不加这个参数 S1 会拒绝执行"
+             "（api/cli 模式）或只拼 Prompt 不落盘（agent 模式）")
+    parsers["polish"].add_argument(
         "--from", dest="from_file", default="", metavar="FILE",
         help="配合 --original：指定要体检并落盘的那份正文（默认用现有 script.txt，"
              "没有才回落到 input/<剧名>.txt）")
@@ -314,6 +319,40 @@ def build_parser() -> argparse.ArgumentParser:
         "--voice", default="",
         help="配音人：白名单里的序号或名字（如 2 / 女1号 / 老年国保）。"
              "新建工程必须给；老工程重跑可省，给了就改这一部")
+    parsers["init"].add_argument(
+        "--brand", default="",
+        help="品牌档（config/brands/<名>.json）。不指定就吃默认 silver_radio；"
+             "给了不存在的名字会报错并列出可选清单")
+    parsers["init"].add_argument(
+        "--profile", default="",
+        help="分镜题材档（prompts/profiles/<名>.md）。不指定就用品牌档 "
+             "defaults.shots_profile；两者都没有会报错并列出可选清单")
+
+    # 剧级风格串（v2 P0-2）：看确认页 / 校验 / 写字模板
+    st = sub.add_parser(
+        "style",
+        help="剧级风格串：打印「风格确认」页 / 只校验 / 写空模板（S3 之前必跑）")
+    st.add_argument("name", help="工程名（workspace/<name>/）")
+    st.add_argument("--check", action="store_true",
+                    help="只校验，不过就退出码 1（不打印确认页）")
+    st.add_argument("--template", action="store_true",
+                    help="写一份空模板到 workspace/<剧>/style.json（已存在不覆盖，除非 --force）")
+    st.add_argument("--force", action="store_true", help="配 --template：覆盖已有文件")
+    st.add_argument("--quiet", action="store_true", help="只打结论一行")
+    # 协调器（v2 P0-3）：按顺序推进，遇到要模型写正文的步骤就停
+    fl = sub.add_parser(
+        "flow",
+        help="协调器：按 S1→S7 顺序推进，跳过已完成的；遇到要模型写正文的步骤只拼 Prompt 就停")
+    fl.add_argument("name", help="工程名（workspace/<name>/）")
+    fl.add_argument("--from", dest="from_stage", default="", metavar="STAGE",
+                    help="从这个阶段开始（polish/voice/shots/images/annotate/draft/packaging）")
+    fl.add_argument("--stop-before", dest="stop_before", default="", metavar="STAGE",
+                    help="跑到这个阶段之前停（例：--stop-before images 只跑到分镜）")
+    fl.add_argument("--limit", type=int, default=0,
+                    help="images/draft 只处理前 N 个（先 --limit 3 看风格）")
+    fl.add_argument("--dry-run", action="store_true", help="只打印会做什么，不执行")
+    fl.add_argument("--force", action="store_true", help="已完成的阶段也重做")
+
     return ap
 
 
@@ -493,8 +532,55 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "init":
         src = Path(args.source) if args.source else find_source(name)
         fresh = not Project(name).root.is_dir()
-        # 音色白名单来自系统级 def_config（此刻剧级还没建，load_raw 只剩系统级）。
-        vcfg = load_raw().get("voice") or {}
+
+        # ---- v2：品牌档 + 题材档（P0-1 / P0-10） ----
+        # 这两件事必须在**建工程之前**校验完，否则会留下一个半成品工程目录。
+        from . import brand as brand_mod, shot_profile
+        from .config import _deep_merge, project_config_path
+
+        bname = (getattr(args, "brand", "") or "").strip() or brand_mod.DEFAULT_BRAND
+        try:
+            bcfg = brand_mod.load(bname)
+        except FileNotFoundError as exc:
+            print(f"✗ {exc}")
+            return 2
+        for stray in brand_mod.numeric_warnings(bcfg):
+            print(f"⚠ 品牌档里写了系统数值 {stray}：唯一口径在 config/def_config.json，"
+                  "这份会被系统级/剧级盖掉，建议删掉")
+
+        # 已有工程的题材档**不许被重跑 init 冲掉**（老工程重跑很常见）
+        cur_prof = ""
+        if not fresh:
+            try:
+                cur = json.loads(project_config_path(name).read_text(encoding="utf-8"))
+                cur_prof = str(((cur.get("shots") or {}).get("profile")) or "").strip()
+            except (OSError, json.JSONDecodeError):
+                cur_prof = ""
+        want_prof = ((getattr(args, "profile", "") or "").strip()
+                     or cur_prof
+                     or str((bcfg.get("defaults") or {}).get("shots_profile") or "").strip())
+        if not want_prof:
+            have = "、".join(shot_profile.available()) or "（目录里还没有任何 profile）"
+            print("✗ 缺分镜题材档 shots.profile：新剧必须指定，不能留空。")
+            print(f"  可选：{have}")
+            print(f"  用法：py -m silver_radio init {name} --voice 女 --profile realist-elder-family")
+            print("  为什么必填：留空会走老路径，老路径固定追加 1980s Kodak Gold 尾巴，"
+                  "那是「每部剧风格都一样」的老病根。")
+            return 2
+        if want_prof not in shot_profile.available():
+            have = "、".join(shot_profile.available()) or "（目录里还没有任何 profile）"
+            print(f"✗ 没有这个分镜题材档：{want_prof}。可选：{have}")
+            return 2
+
+        # 音色白名单：品牌档的 allowed_voices（在 voice 顶层）优先，
+        # 底下 list_voices 读的是 voice.indextts，所以在这里注进去。
+        sys_cfg = load_raw()                      # 此刻剧级还没建，只剩系统级
+        merged = _deep_merge(sys_cfg, bcfg)
+        brand_voices = list((bcfg.get("voice") or {}).get("allowed_voices") or [])
+        if brand_voices:
+            merged.setdefault("voice", {}).setdefault("indextts", {})[
+                "allowed_voices"] = brand_voices
+        vcfg = merged.get("voice") or {}
         tts = vcfg.get("indextts") or {}
         pool = voices.list_voices(tts)
         pick = None
@@ -509,18 +595,30 @@ def main(argv: list[str] | None = None) -> int:
             print("✗ 新建工程必须用 --voice 指定配音人（不指定会默默用出厂音色）。可选：")
             _print_voice_pool(pool)
             print(f"\n用法：py -m silver_radio init {name}"
-                  + (f" --source {src}" if args.source else "") + " --voice 女")
+                  + (f" --source {src}" if args.source else "")
+                  + f" --voice 女 --profile {want_prof}")
             print("口径：主角是女性 → 老年女1号；男性 → 老年国保。不确定就先定主角性别。")
             return 2
-        p = Project(name).init(src)
+        p = Project(name).init(src, brand=bname)
+
+        # 品牌键：新建必写；老工程重跑只在显式 --brand 时写。为什么不能无条件写——
+        # 品牌档带着 cover_layout 等默认值，给 12/13 号这类老剧补上 brand 键，
+        # 它们的封面版式会从 50/50 静默变成 33/67。
+        if fresh or (getattr(args, "brand", "") or "").strip():
+            save_project_config(name, {"brand": bname})
+        # 题材档：显式给了、或原本是空的，才写
+        if (getattr(args, "profile", "") or "").strip() or not cur_prof:
+            save_project_config(name, {"shots": {"profile": want_prof}})
+        print(f"品牌：{bcfg.get('label') or bname}（{bname}）· 题材档：{want_prof}")
+
         if pick:
             spd = voice.effective_speed(
                 {"indextts": {"reference_audio": pick["path"],
                               "voice_speed": tts.get("voice_speed") or {}}})
             save_project_config(name, {"voice": {
-                "mode": "indextts", "tts_speed": round(spd, 2),
+                "mode": "indextts",
                 "indextts": {"reference_audio": pick["path"]}}})
-            print(f"配音人：{pick['name']} · 语速 ×{spd:g}（已写入本剧配置）")
+            print(f"配音人：{pick['name']} · 语速 ×{spd:g}（由 def_config 的 voice_speed 决定）")
         print(p.summary())
         print("\n下一步（顺序别反，改名必须在洗稿前）：")
         print(f"  1. py -m silver_radio rename {name}          "
@@ -537,6 +635,63 @@ def main(argv: list[str] | None = None) -> int:
     if not p.root.is_dir():
         print(f"工程不存在，先跑：py -m silver_radio init {name}")
         return 2
+
+    if args.cmd == "flow":
+        from . import flow as flow_mod
+        try:
+            res = flow_mod.run(
+                p,
+                start=getattr(args, "from_stage", "") or "",
+                stop_before=getattr(args, "stop_before", "") or "",
+                dry_run=getattr(args, "dry_run", False),
+                limit=getattr(args, "limit", 0),
+                force=getattr(args, "force", False),
+                log=print)
+        except (FileNotFoundError, ValueError, RuntimeError) as exc:
+            print(f"✗ {exc}")
+            return 1
+        print()
+        if res["done"]:
+            print("已跑：" + " → ".join(res["done"]))
+        if res["skipped"]:
+            print("跳过（已完成）：" + "、".join(res["skipped"]))
+        if res["waiting"]:
+            print(f"停在第 {res['waiting']} 步：这一步要模型写正文，"
+                  "Agent 跑完 `check` 之后再 `flow` 一次就接着往下走")
+        elif res["stopped"]:
+            print(f"停在：{res['stopped']}")
+        else:
+            print("✓ 到指定边界为止没有阻塞")
+        return 0 if not res["stopped"] else 1
+
+    if args.cmd == "style":
+        from . import style as style_mod
+        if getattr(args, "template", False):
+            wrote = style_mod.write_template(
+                name, force=getattr(args, "force", False))
+            print(f"风格模板：{wrote}")
+            print("下一步：读文稿填 5 个空 + 1 句 style_suffix，"
+                  f"再跑 py -m silver_radio style {name} 校验")
+            return 0
+        data = style_mod.load(name)
+        if data is None:
+            print(f"✗ {name} 还没有 style.json（S3 之前必须建）。")
+            print(f"  写字模板：py -m silver_radio style {name} --template")
+            return 2 if getattr(args, "check", False) else 0
+        problems = style_mod.validate(data, where=f"{name}/style.json")
+        hit = style_mod.too_similar(name, data)
+        if hit:
+            sim, prev_name, _ = hit
+            limit = (style_mod.SIMILAR_MAX_SERIES if data.get("series")
+                     else style_mod.SIMILAR_MAX)
+            problems.append(
+                f"STYLE_TOO_SIMILAR：与《{prev_name}》相似度 {sim:.0%}，上限 {limit:.0%}")
+        if getattr(args, "quiet", False):
+            print("✅ 风格档通过" if not problems
+                  else f"❌ {len(problems)} 项：" + "；".join(problems))
+            return 0 if not problems else 1
+        print(style_mod.page(name))
+        return 0 if not problems else 1
 
     if args.cmd == "loudnorm":
         return _cmd_loudnorm(p, args)

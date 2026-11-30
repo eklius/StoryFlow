@@ -431,7 +431,7 @@ def build_prompt(project: Project) -> str:
             .replace("{hook_max}", str(_int(cfg, "hook_max", 160)))
             .replace("{chapters_min}", str(_int(cfg, "chapters_min", 3)))
             .replace("{chapters_max}", str(_int(cfg, "chapters_max", 8)))
-            .replace("{style_suffix}", str(cfg.get("style_suffix") or "").strip())
+            .replace("{style_suffix}", _cover_style_suffix(cfg, project))
             .replace("{casting_block}", casting.CASTING_BLOCK)
             .replace("{past_titles}",
                      "\n".join(f"- {x}" for x in past)
@@ -528,6 +528,26 @@ def _fix_prompt(prompt: str, style: str, *, poster: bool) -> str:
     return p
 
 
+def _cover_style_suffix(cfg: dict, project=None) -> str:
+    """封面海报用的画面风格串（v2 P0-10：缺省继承剧级 `style.json`）。
+
+    为什么要继承：正片按剧级风格串出（比如冷灰），封面却用 `packaging.style_suffix`
+    那句老口径（暖黄胶片），同一部剧两张脸，是观众第一眼就能看出的不一致。
+
+    优先级：剧级 `style.json` 的 `style_suffix` > `packaging.style_suffix`。
+    老剧没有 style.json，继续用 packaging 那句，行为不变。
+    """
+    if project is not None:
+        try:
+            from . import style as style_mod
+            suf = style_mod.suffix_of(style_mod.load(project))
+            if suf:
+                return suf
+        except Exception:
+            pass                     # 风格档坏了不该让封面出不来
+    return str(cfg.get("style_suffix") or "").strip()
+
+
 def finalize(project: Project, raw: str, *, force: bool = False) -> dict:
     """校验 LLM 原文 → 转正体 → 补风格词 → 写 packaging.json → 标记状态。
 
@@ -589,7 +609,7 @@ def finalize(project: Project, raw: str, *, force: bool = False) -> dict:
     # 老 raw（只有一段自由发挥的 poster_prompt，没有三行字/scene）走旧路，保证还能重落盘
     legacy = bool(poster_raw) and not scene_raw and not raw_top and not raw_mid
 
-    style = str(cfg.get("style_suffix") or "").strip()
+    style = _cover_style_suffix(cfg, project)
     if legacy:
         # 先尝试就地修补字形（LLM 十次有九次把标题写成简体），补不上才算真错
         poster_raw, repaired = _plant(poster_raw, main, raw_main)
