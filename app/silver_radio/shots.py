@@ -41,9 +41,11 @@ NO_TEXT_TAIL = (" CRITICAL: Absolutely NO text, NO letters, NO words, "
 #: `situation` 模式下允许的镜时长下限（秒）。低于它只 warn：说明切过头了。
 MIN_SHOT_S = 15.0
 
-#: 单镜时长上限（秒）。超过它只 warn：一张图挂一分半以上，观众会读成「播放 PPT」。
-#: 15 秒下限 + 90 秒上限是两极，两边都不拦，只提示——边界由字幕 cue 决定，程序不裁。
+#: 单镜时长上限（秒）。超过它在 finalize / verify_board 直接报错（Phase A，2026-11-30）：
+#: 一张图挂太久，观众会读成「播放 PPT」，直接杀留存。边界仍由字幕 cue 决定，
+#: 程序不改边界，只拦超长镜落盘——想放长镜就先改题材 profile 的 max_shot_s。
 #: profile 可以用 `max_shot_s` / `min_shot_s` 覆盖（见 `shot_profile.ShotProfile`）。
+#: 银发主线 realist-elder-family 的上限是 45 秒（见该 profile 文件）。
 MAX_SHOT_S = 90.0
 
 SENT_END = re.compile(r"(?<=[。！？；])")
@@ -103,7 +105,8 @@ LIGHT_KEYS = {
 }
 
 #: 全片暖调占比上限。超过它 = 又是「满屏暖黄」，2026-11-27 的呆板就是这么来的。
-WARM_SHARE_MAX = 0.60
+#: Phase A（2026-11-30）从 0.60 收紧到 0.40，与 style.WARM_SHARE_MAX 保持一致。
+WARM_SHARE_MAX = 0.40
 
 #: 全片至少要有几种光调。少于它说明光没跟着剧情走（一个场景一种光，全片一种也常见）。
 MIN_LIGHT_KINDS = 3
@@ -1203,7 +1206,8 @@ def _shot_limits(prof=None) -> tuple[float, float]:
     """单镜时长的 (下限, 上限)，秒。
 
     `MIN_SHOT_S` / `MAX_SHOT_S` 是程序默认（15 / 90）；profile 可以按题材收紧或放宽
-    （`min_shot_s` / `max_shot_s`）。只用来出提示，**不裁时间轴** —— 边界由字幕 cue 决定。
+    （`min_shot_s` / `max_shot_s`）。只用来出提示，**不裁时间轴** —— 边界由字幕 cue 决定；
+    但超过上限在 finalize / verify_board 直接报错（Phase A，2026-11-30），不是只提示。
     """
     lo = getattr(prof, "min_shot_s", None)
     hi = getattr(prof, "max_shot_s", None)
@@ -1396,16 +1400,17 @@ def prompt_audit(shots) -> list[str]:
     return warns
 
 
-def style_audit(shots) -> list[str]:
-    """光与景别的分布体检（2026-11-27，与 `prompt_audit` 正交）。
+def style_audit_blocking(shots) -> list[str]:
+    """光与景别的分布硬检查（Phase A，2026-11-30：四条判据从只 warn 改成直接拦）。
 
     `prompt_audit` 查的是「这一镜自己会不会毁」，这里查的是「整片看上去会不会一个样」。
     起因是《老伴走后》48 镜的实测：风格尾巴 48/48 逐字相同、光线词 warm 93 对 cool 7、
     19 个环境镜几乎全是全景——每一镜单看都没毛病，连起来看就呆板。
 
-    四条判据，全部只 warn 不拦（都是正当手法的边界，值不值得改由人看）：
+    四条判据，命中任何一条都返回问题，由调用方（finalize / verify_board）直接
+    raise ValueError，不再只进 warnings：
 
-    1. **暖调占比**超过 `WARM_SHARE_MAX`：又是一部「满屏暖黄」；
+    1. **暖调占比**超过 `WARM_SHARE_MAX`（0.40）：又是一部「满屏暖黄」；
     2. **光调种类**少于 `MIN_LIGHT_KINDS`：光没跟着剧情的时间走；
     3. **时段与光调打架**：夜里写了下午的斜阳、清晨写了正午的顶光；
     4. **景别连排** `MAX_SAME_SIZE_RUN` 镜以上：四个特写连排，节奏就卡住了。
@@ -1472,6 +1477,23 @@ def style_audit(shots) -> list[str]:
                 "同一景别连排四镜以上，观众会觉得镜头卡住了；"
                 "插一个别的尺度（全景里放一个小动作、或退一步给整间屋子）就活了")
         run_start = k
+
+    return warns
+
+
+def style_audit(shots) -> list[str]:
+    """光与景别的分布体检（警告版，兼容老调用方）。
+
+    前四条判据见 `style_audit_blocking`（Phase A 起为硬拦）；这里在硬拦结果之外
+    再补第 5、6 两条软提示（近似重复分句、色温走势），只报不拦。
+    调用方：`_situation_plan` 在落盘前提示；`finalize` / `verify_board`
+    另外调 `style_audit_blocking` 并直接 raise。"""
+    shots = list(shots)
+    styled = [s for s in shots if s.get("light_key") in LIGHT_KEYS]
+    if not styled:
+        return []
+    warns: list[str] = list(style_audit_blocking(shots))
+    n = len(styled)
 
     # ---- 5. 近似重复分句 ----
     # 逐字重复在 parse 阶段已经删掉了，能留到这里的都是「意思写了两遍、措辞略不同」，
@@ -1663,8 +1685,19 @@ def _duration_s(project: Project, script: str) -> float:
     voice_state = project.state().get("voice", {})
     d = float(voice_state.get("duration_s") or 0)
     if d <= 0:
+        # Phase A：去掉 5.2 字/秒旧兜底。没有实测配音时长时，用参考音频的实测语速
+        # （voices_speed.json）估算；没有实测语速直接报错，先跑 S2，不要估算。
+        from . import voices as voices_mod
+        tts = (cfg.get("voice") or {}).get("indextts") or {}
+        vinfo = voices_mod.find_by_path(
+            voices_mod.list_voices(tts), str(tts.get("reference_audio") or ""))
+        if not vinfo or not vinfo.get("speed"):
+            raise ValueError(
+                "没有实测配音时长，也没有该音色的实测语速，无法估算总时长："
+                "先跑 S2 配音（或先跑语速实测，把实测值写进 voices_speed.json），"
+                "不要用 5.2 字/秒的旧兜底估算。")
         chars = len([c for c in script if "\u4e00" <= c <= "\u9fff"])
-        d = round(chars / cfg["voice"].get("chars_per_second", 5.2), 2)
+        d = round(chars / float(vinfo["speed"]), 2)
     return d
 
 
@@ -1731,12 +1764,53 @@ def _subtitle_lines(plan: dict, idx: int, dur: float, max_chars: int,
     return lines
 
 
+def _inject_character_lock(project: Project, prompt: str) -> str:
+    """在 final_prompt 里强制追加主角人物锁定句（Phase A，2026-11-30）。
+
+    锁定句只写在 prompt 文本里、靠 LLM 自觉抄，漏写时程序不补不拦，
+    同一部剧人物会每镜换一张脸。这里程序自己从 `style.json` 的
+    `character_lock` 里取第一个角色的英文锁定句，拼成
+    `Character: <锁定句>.`，放在风格后缀之前。
+
+    没有 style.json / character_lock 为空时直接 raise：没有人物锁定就出图，
+    画面一致性无从保证。dry-run 预演（parsed=None，prompt 为空）不走这里，
+    由调用方跳过——预演没有真实 prompt，注入无从谈起。
+    """
+    from . import style as style_mod
+    data = style_mod.load(project)
+    if not data:
+        raise ValueError(
+            f"《{getattr(project, 'name', project)}》没有 style.json，"
+            "无法注入人物锁定句：先跑 `run.bat style <剧> --template` 填好再跑 S3。")
+    locks = data.get("character_lock") or {}
+    if not isinstance(locks, dict) or not locks:
+        raise ValueError(
+            f"《{getattr(project, 'name', project)}》的 style.json 里没有 character_lock："
+            "人物锁定句是每张图的必要成分，空着就出图会每镜换一张脸。先填好再跑 S3。")
+    first = next(iter(locks.values()))
+    lock = str(first or "").strip().rstrip(".")
+    if not lock:
+        raise ValueError(
+            f"《{getattr(project, 'name', project)}》的 character_lock 第一条是空的："
+            "先填好人物锁定句再跑 S3。")
+    sentence = f"Character: {lock}."
+    if sentence in prompt:
+        return prompt
+    suffix = _shot_suffix(project)
+    stripped = prompt.rstrip()
+    if suffix and stripped.endswith(suffix.strip()):
+        return stripped[: -len(suffix.strip())].rstrip() + " " + sentence + " " + suffix.strip()
+    return stripped + " " + sentence
+
+
 def build_shots(project: Project, plan: dict, parsed: list[dict] | None) -> dict:
     """写定稿结构。LLM 只给 dalle_prompt / category / script_context；
     字幕、每镜时长、字幕时间轴一律用本地 plan 强制回填，保证音画对齐。
 
-    final_prompt 直接等于 dalle_prompt：LLM 已按规划在末尾拼了一字不差的强制后缀，
-    本地再拼 style_prefix/style_suffix 会盖掉那个「末尾」，所以不再拼。
+    final_prompt = dalle_prompt + 人物锁定句（程序强制注入，见 `_inject_character_lock`）
+    + 风格后缀：LLM 已按规划在末尾拼了一字不差的强制后缀，本地再拼
+    style_prefix/style_suffix 会盖掉那个「末尾」，所以不再拼；人物锁定句插在
+    风格后缀之前。`dalle_prompt` 原始值不动，只改 `final_prompt`。
     """
     cfg = load_raw()
     img = cfg["image"]
@@ -1749,6 +1823,9 @@ def build_shots(project: Project, plan: dict, parsed: list[dict] | None) -> dict
         item = parsed[i - 1] if parsed else None
         prompt = item["dalle_prompt"] if item else ""
         cat = item["category"] if item else ""
+        # Phase A：有真实 prompt 的镜，final_prompt 强制注入人物锁定句；
+        # dry-run 预演（parsed=None，prompt 为空）跳过注入。
+        final_prompt = _inject_character_lock(project, prompt) if prompt.strip() else prompt
         if cat:
             counts[cat] += 1
         shots.append({
@@ -1757,9 +1834,9 @@ def build_shots(project: Project, plan: dict, parsed: list[dict] | None) -> dict
             "subtitle": seg,               # 本地原文强制回填
             "script_context": item["script_context"] if item else "",
             "category": cat,
-            "dalle_prompt": prompt,        # 规划 Schema 字段名
+            "dalle_prompt": prompt,        # 规划 Schema 字段名（原始值不动）
             "image_prompt": prompt,        # 旧名兼容
-            "final_prompt": prompt,        # 出图实际用这个，不再叠风格前后缀
+            "final_prompt": final_prompt,  # 出图实际用这个：dalle_prompt + 人物锁定句
             "duration_s": dur,             # 下游读这个
             "duration_seconds": dur,       # 规划 Schema 字段名（本地真值）
             "subtitle_lines": _subtitle_lines(plan, i - 1, dur, max_chars,
@@ -2253,6 +2330,25 @@ def finalize(project: Project, raw: str, *, force: bool = False) -> dict:
             raw, n, durations=plan["durations"], suffix=suffix, pools=pools, mix=mix)
 
     board = build_shots(project, plan, parsed)
+    # Phase A 硬拦（2026-11-30）：超长镜与光/景别分布不再只 warn。
+    # 1) 单镜超过 profile 上限（银发主线 45 秒）：时长来自字幕 cue，程序不改边界，
+    #    但拒绝落盘——想放长镜先改题材 profile 的 max_shot_s。
+    _lo_s, _hi_s = _shot_limits(prof)
+    _long = [(int(s.get("id") or s.get("shot_id") or 0),
+              float(s.get("duration_s") or 0)) for s in board["shots"]
+             if float(s.get("duration_s") or 0) > _hi_s]
+    if _long:
+        _show = "、".join(f"{i:03d}({d:.0f}s)" for i, d in _long[:8]) \
+            + ("…" if len(_long) > 8 else "")
+        raise ValueError(
+            f"{len(_long)} 镜长于 { _hi_s:g} 秒（{_show}），上限 {_hi_s:g} 秒："
+            "一张图挂太久会像 PPT，直接杀留存。把该镜拆成两个情境，"
+            "或先改题材 profile 的 max_shot_s 再重跑。")
+    # 2) 光与景别分布：暖调占比 / 光调种类 / 时段与光调打架 / 景别连排。
+    _blocking = style_audit_blocking(board["shots"])
+    if _blocking:
+        raise ValueError(
+            "分镜光与景别分布没过硬检查：\n  - " + "\n  - ".join(_blocking))
     # 标注内嵌在 shots.json 里，build_shots 只写固定键集会把它冲掉。
     # 先读旧版把 emphasis_final / annotation 元信息搬回来（否则重跑一次 S3 落盘，
     # 手改过的强度与削峰结果全丢；2026-11-18 实际发生过：山村 11:56 重落后标注退回 legacy）。
@@ -2395,17 +2491,16 @@ def verify_board(project: Project, board: dict | None = None, prof=None) -> dict
                      + "、".join(f"{x:03d}" for x in short[:10])
                      + ("…" if len(short) > 10 else "") + "）")
 
-    # 长镜上限。这里之前**没有任何检查** —— 而「一张图挂 90 秒以上」正是成片被判 PPT
-    # 的直接原因，出问题时只能靠人肉看草稿总长才发现。只提示不拦：时长来自字幕 cue，
-    # 程序没有权力改边界，但必须让人在出图之前看见。
+    # 长镜上限。Phase A（2026-11-30）改成硬拦：时长来自字幕 cue，程序不改边界，
+    # 但超长镜直接判这份板不成立——想放长镜先改题材 profile 的 max_shot_s。
     long_ = [(int(s.get("id") or s.get("shot_id") or 0),
               float(s.get("duration_s") or 0)) for s in shots
              if float(s.get("duration_s") or 0) > hi_s]
     if long_:
         show = "、".join(f"{x:03d}({d:.0f}s)" for x, d in long_[:8]) \
             + ("…" if len(long_) > 8 else "")
-        warns.append(f"{len(long_)} 镜长于 {hi_s:g} 秒（{show}）：一图挂太久会像 PPT，"
-                     "考虑把该镜拆成两个情境")
+        problems.append(f"{len(long_)} 镜长于 {hi_s:g} 秒（{show}）：一图挂太久会像 PPT，"
+                        "把该镜拆成两个情境，或先改题材 profile 的 max_shot_s")
 
     # 开头对准主体（2026-11-22 用户口径）：「一张图结尾可以不准确，但开头一定要准确」。
     # 只查 anchor 在不在第一句，不查中段也不查结尾——这是能机器判的那一半；
@@ -2432,7 +2527,10 @@ def verify_board(project: Project, board: dict | None = None, prof=None) -> dict
     # 提示词体检：背影镜画成空镜、同类画面连排。与 anchor 无关，单列。
     warns.extend(prompt_audit(shots))
     # 光与景别的分布体检（2026-11-27）。老批次没有这三个字段时它返回空，不拿新规矩骂旧稿。
-    warns.extend(style_audit(shots))
+    # Phase A：前四条判据是硬拦，进 problems；第 5、6 条软提示仍进 warnings。
+    _blocking = style_audit_blocking(shots)
+    problems.extend(_blocking)
+    warns.extend(w for w in style_audit(shots) if w not in _blocking)
 
     counts = {c: 0 for c in CATEGORIES}
     for s in shots:

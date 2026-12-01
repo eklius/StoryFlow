@@ -13,7 +13,7 @@ category_mix: {prop: 0.20, environment: 0.40, character_back: 0.40}
 cut_granularity: situation
 shot_range: [33, 62]
 min_shot_s: 30
-max_shot_s: 85
+max_shot_s: 45
 visual_ref: "是枝裕和《步履不停》的室内自然光、李沧东《诗》对老年面孔与手部的凝视；克制、不煽情，把情绪压在日常物件上"
 anchor_table: hard
 director_mode: llm
@@ -47,6 +47,6 @@ era_forbidden: 民国 大集体 公社 生产队 粮票 布票 大哥大 BP机 �
 
 - `shot_range: [33, 62]`：下限按旧口径 0.84 镜/分 × 38 分钟 ≈ 32；上限按**加了第 4 类切点后的实测密度 1.10 镜/分** × 56 分钟 ≈ 62。银发剧矩阵的篇幅硬约束是 34–56 分钟，所以本区间对应约 **30–67 分钟**（旧口径）或 **30–63 分钟**（新口径），两头都留了余量。剧可以按实际时长在 `user_config.json` 的 `shots.shot_range` 覆盖，**不要为了凑区间把两个情境并成一镜**。
   > 为什么上限是 62 而不是 56：`realist-contemporary` 的经验是，加了「新主体登场」切点后，《楼下的车》65 镜会长到 76–85 镜（密度 0.98–1.10）。按 56 分钟算就是 55–62 镜，定 56 会把合规的板判废。
-- `min_shot_s: 30` / `max_shot_s: 85` 沿用当代题材门限：低于 30 秒是把一句话切碎，高于 85 秒会明显「PPT 感」。两者只出提示，不裁时间轴。
+- `min_shot_s: 30` / `max_shot_s: 45`（2026-11-30 Phase A 收紧，原上限 85）：低于 30 秒是把一句话切碎，高于 45 秒一张图挂太久会明显「PPT 感」，直接杀留存。单镜超过 45 秒在 `finalize` / `verify_board` 直接报错，不只提示；想放长镜必须先改本行的 `max_shot_s`，不能靠提示蒙混过去。
 - `era_forbidden` 里保留「公社」：本片有正当的回忆引子，命中只 warning 不拦。
 - 强记忆点清单（每篇那 8–10 张情绪骨架）属于单部剧内容，留在该剧 `prompts/` 里，不进本文件。

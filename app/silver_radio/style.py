@@ -47,13 +47,16 @@ REQUIRED_TEXT = ("place_era", "color_mood", "style_suffix")
 REQUIRED_COLL = ("lights", "key_props", "character_lock")
 
 #: 两部剧的风格串词袋相似度上限。超过 = 风格没换，报 STYLE_TOO_SIMILAR。
-SIMILAR_MAX = 0.75
+#: Phase A（2026-11-30）从 0.75 收紧到 0.70。
+SIMILAR_MAX = 0.70
 
 #: 写了 `series`（系列续集，人物不能换）时放宽到这个值。
-SIMILAR_MAX_SERIES = 0.85
+#: Phase A（2026-11-30）从 0.85 收紧到 0.80。
+SIMILAR_MAX_SERIES = 0.80
 
 #: 暖调占比上限，与 shots.WARM_SHARE_MAX 同口径（那边是分镜实测，这边是风格意图）。
-WARM_SHARE_MAX = 0.60
+#: Phase A（2026-11-30）从 0.60 收紧到 0.40，与 shots.py 保持一致。
+WARM_SHARE_MAX = 0.40
 
 #: 词袋去停用词：只留形容画面/光线/材质的实词，介词与冠词会把相似度虚抬。
 _STOP = {
@@ -211,17 +214,18 @@ def validate(data: dict | None, *, where: str = "style.json") -> list[str]:
     return problems
 
 
-def previous_style(project, *, skip: str = "") -> tuple[str, str, dict] | None:
-    """找「上一部剧」的风格档，用来比相似度。
+def previous_styles(project, *, skip: str = "") -> list[tuple[str, str, dict]]:
+    """全部历史风格档（Phase A，2026-11-30）。
 
-    口径：workspace 下**其他**剧里 `style.json` mtime 最新的那一个。
-    不看剧号、不看是否上传——只问「这个人的上一部剧长什么样」。
-    返回 `(剧名, 风格串, 整份 data)`；一部都没有返回 None。
+    口径：workspace 下**其他**全部剧的 `style.json`，按 mtime 从新到旧排序。
+    只比最新一部不够：上一部刚好换了风格，前几部重复也不拦，
+    算法看到的还是同一套视觉。返回 `[(剧名, 风格串, 整份 data), ...]`，
+    一部都没有返回空列表。
     """
     cur = skip or (project if isinstance(project, str) else getattr(project, "name", ""))
     if not WORKSPACE.is_dir():
-        return None
-    best: tuple[float, str, dict] | None = None
+        return []
+    out: list[tuple[float, str, str, dict]] = []
     for d in WORKSPACE.iterdir():
         if not d.is_dir() or d.name == cur or d.name.startswith(("_", ".")):
             continue
@@ -234,33 +238,124 @@ def previous_style(project, *, skip: str = "") -> tuple[str, str, dict] | None:
             continue
         if not isinstance(data, dict):
             continue
-        mtime = p.stat().st_mtime
-        if best is None or mtime > best[0]:
-            best = (mtime, d.name, data)
-    if best is None:
-        return None
-    _, name, data = best
-    return name, suffix_of(data), data
+        out.append((p.stat().st_mtime, d.name, suffix_of(data), data))
+    out.sort(key=lambda x: -x[0])
+    return [(name, suf, data) for _, name, suf, data in out]
+
+
+def previous_style(project, *, skip: str = "") -> tuple[str, str, dict] | None:
+    """找「上一部剧」的风格档（mtime 最新的一部），用来在确认页展示。
+
+    比相似度不要用它——`too_similar` / 多维检查用 `previous_styles()` 比全部历史。
+    """
+    hist = previous_styles(project, skip=skip)
+    return hist[0] if hist else None
 
 
 def too_similar(project, data: dict) -> tuple[float, str, str] | None:
-    """本剧风格 vs 上一部剧。太像就返回 `(相似度, 上一部剧名, 上一部的串)`。
+    """本剧风格 vs 全部历史。太像就返回 `(最大相似度, 最像的那部剧名, 上一部的串)`。
 
-    阈值：默认 0.75；写了 `series`（系列续集）放宽到 0.85 —— 续集人物不能换，
+    阈值：默认 0.70；写了 `series`（系列续集）放宽到 0.80 —— 续集人物不能换，
     但光、地方、道具仍然该变，所以不是免检。
     """
     suf = suffix_of(data)
     if not suf:
         return None
-    prev = previous_style(project)
-    if prev is None:
+    hist = previous_styles(project)
+    if not hist:
         return None
-    prev_name, prev_suf, _ = prev
-    sim = similarity(suf, prev_suf)
     limit = SIMILAR_MAX_SERIES if data.get("series") else SIMILAR_MAX
-    if sim > limit:
-        return sim, prev_name, prev_suf
-    return None
+    best: tuple[float, str, str] | None = None
+    for prev_name, prev_suf, _ in hist:
+        sim = similarity(suf, prev_suf)
+        if sim > limit and (best is None or sim > best[0]):
+            best = (sim, prev_name, prev_suf)
+    return best
+
+
+#: 地方归类用的关键词（多维检查用，简单字符串匹配，不做语义判断）。
+_RURAL_WORDS = ("农村", "村", "炕", "土砖", "玉米", "晒谷", "乡下", "村里")
+_URBAN_WORDS = ("城市", "小区", "公寓", "电梯", "市区", "街道", "商场", "楼")
+
+
+def _place_kind(place_era: str) -> str:
+    """地方归类：rural / urban / unknown。农村词优先（城乡混写时按农村算）。"""
+    text = str(place_era or "")
+    if any(w in text for w in _RURAL_WORDS):
+        return "rural"
+    if any(w in text for w in _URBAN_WORDS):
+        return "urban"
+    return "unknown"
+
+
+def _main_light(data: dict) -> str:
+    """主光：lights 里 share 最大的那个 light_key，没有就返回空串。"""
+    lights = data.get("lights") or []
+    best = ""
+    best_share = -1.0
+    for item in lights:
+        if not isinstance(item, dict):
+            continue
+        try:
+            share = float(item.get("share") or 0)
+        except (TypeError, ValueError):
+            continue
+        if share > best_share:
+            best_share = share
+            best = str(item.get("light_key") or "")
+    return best
+
+
+def multidim_changed(cur: dict, prev: dict) -> list[str]:
+    """多维差异：地方 / 光 / 人物 / 道具，4 项里换了哪几项。
+
+    - place_era：地方归类（农村 vs 城市）不同算换；任一未知不算换。
+    - lights：主光不同，或光调集合不同，算换。
+    - character_lock：角色名集合不同算换。
+    - key_props：道具重叠 ≤1 个算换（重叠 2 个以上算没换）。
+    返回换了的维度名列表。
+    """
+    changed: list[str] = []
+    cur_kind, prev_kind = _place_kind(cur.get("place_era")), _place_kind(prev.get("place_era"))
+    if cur_kind != "unknown" and prev_kind != "unknown" and cur_kind != prev_kind:
+        changed.append("place_era")
+    cur_lights = {str(x.get("light_key")) for x in (cur.get("lights") or [])
+                  if isinstance(x, dict) and x.get("light_key")}
+    prev_lights = {str(x.get("light_key")) for x in (prev.get("lights") or [])
+                   if isinstance(x, dict) and x.get("light_key")}
+    if cur_lights and prev_lights and (
+            _main_light(cur) != _main_light(prev) or cur_lights != prev_lights):
+        changed.append("lights")
+    cur_roles = set((cur.get("character_lock") or {}).keys())
+    prev_roles = set((prev.get("character_lock") or {}).keys())
+    if cur_roles and prev_roles and cur_roles != prev_roles:
+        changed.append("character_lock")
+    cur_props = {str(x) for x in (cur.get("key_props") or [])}
+    prev_props = {str(x) for x in (prev.get("key_props") or [])}
+    if cur_props and prev_props and len(cur_props & prev_props) <= 1:
+        changed.append("key_props")
+    return changed
+
+
+def multidim_too_similar(project, data: dict) -> tuple[str, list[str], list[str]] | None:
+    """多维检查（Phase A，2026-11-30）：4 项里至少换 3 项才通过。
+
+    对全部历史逐个比，任一部换了 <3 项就返回 `(那部剧名, 换了的维度, 没换的维度)`；
+    换得最少的那部优先报。全部历史都换了 ≥3 项返回 None。
+    与 `too_similar` 的词袋检查并列，任一不通过都拦。
+    """
+    hist = previous_styles(project)
+    if not hist:
+        return None
+    dims = ("place_era", "lights", "character_lock", "key_props")
+    worst: tuple[str, list[str], list[str]] | None = None
+    for prev_name, _prev_suf, prev_data in hist:
+        changed = multidim_changed(data, prev_data)
+        if len(changed) < 3:
+            unchanged = [d for d in dims if d not in changed]
+            if worst is None or len(changed) < len(worst[1]):
+                worst = (prev_name, changed, unchanged)
+    return worst
 
 
 def ensure_ok(project, *, stage: str = "shots") -> dict:
@@ -289,7 +384,19 @@ def ensure_ok(project, *, stage: str = "shots") -> dict:
             f"  上剧：{prev_suf}\n"
             "  改法：换地方/年代/季节/主光方向/色温/材质/构图密度里的任意三项，"
             "并把差异写进 diff_vs_previous。系列续集（人物不能换）请在 style.json "
-            "里写 \"series\": \"<前作剧名>\"，阈值放宽到 85%。")
+            "里写 \"series\": \"<前作剧名>\"，阈值放宽到 80%。")
+
+    # 多维检查（Phase A）：词袋相似度能靠换同义词蒙过去，多维比的是地方 / 光 /
+    # 人物 / 道具四项，至少换 3 项才通过。任一不通过都拦。
+    multi = multidim_too_similar(name, data)
+    if multi:
+        prev_name, changed, unchanged = multi
+        raise ValueError(
+            f"STYLE_TOO_SIMILAR：本剧与《{prev_name}》在地方/光/人物/道具 4 项里"
+            f"只换了 {len(changed)} 项（换了：{'、'.join(changed) or '无'}；"
+            f"没换：{'、'.join(unchanged)}），至少要换 3 项。\n"
+            "  改法：换地方（城市↔农村）、换主光、换人物、换关键道具里的任意三项，"
+            "并把差异写进 diff_vs_previous。只换风格串的措辞不算换。")
     return data
 
 

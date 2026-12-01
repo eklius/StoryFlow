@@ -55,18 +55,18 @@ S3 之前必须有。由 agent 读完 `script.txt` 提出，人在确认页点�
 | `style_suffix` | ✅ | 一句英文，追加到出图提示词末尾。必须带年代锚（`present-day` / `1990s` / `1980s`…），以句号收尾；不许有 `{ }` 占位符，不许写 `no text` 这类尾巴（程序统一追加） |
 | `place_era` | ✅ | 地点与年代——要能据此判断城市还是农村 |
 | `color_mood` | ✅ | 色彩与情绪主轴 |
-| `lights` | ✅ | `[{light_key, share}]`：`share` 合计 ≈1，至少 3 种光，暖调 ≤60% |
+| `lights` | ✅ | `[{light_key, share}]`：`share` 合计 ≈1，至少 3 种光，暖调 ≤40%（2026-11-30 Phase A 从 60% 收紧） |
 | `key_props` | ✅ | 本剧独有的 3–5 个道具 |
 | `character_lock` | ✅ | `{角色: 英文锁定句}`，同一人全片一套，城乡形貌不许混搭 |
 | `place_era_negative` | | 明确不许画的东西（城市剧写「不能画土砖房、炕、农村院子」） |
 | `warm_share` | | 暖调占比声明，与 `lights` 推算值差 >5pp 会报 |
 | `cover_scene` | | 封面那句英文场景描述 |
 | `diff_vs_previous` | | 跟上一部剧的差异记录 |
-| `series` | | 系列续集写前作剧名，相似度上限从 75% 放宽到 85%（人物不能换） |
+| `series` | | 系列续集写前作剧名，相似度上限从 70% 放宽到 80%（人物不能换；2026-11-30 Phase A 从 75%/85% 收紧） |
 
 `light_key` 只有七种：`cool_daylight` / `neutral_daylight` / `warm_afternoon` / `dusk_amber` / `warm_lamp` / `night_blue` / `flat_grey`。
 
-与上一部剧（workspace 下 `style.json` mtime 最新的那部）词袋 Jaccard > 75% 报 `STYLE_TOO_SIMILAR`——这是「每部剧风格都一样」的硬闸。空模板 `run.bat style <剧> --template`，校验 `run.bat style <剧> --check`，确认页 `run.bat style <剧>`。
+与全部历史剧（workspace 下所有 `style.json`，按 mtime 排序）词袋 Jaccard > 70% 报 `STYLE_TOO_SIMILAR`——这是「每部剧风格都一样」的硬闸；另有一道多维检查（地方/光/人物/道具 4 项至少换 3 项），任一不通过都拦。系列续集上限放宽到 80%。空模板 `run.bat style <剧> --template`，校验 `run.bat style <剧> --check`，确认页 `run.bat style <剧>`。
 
 ## state.json
 
