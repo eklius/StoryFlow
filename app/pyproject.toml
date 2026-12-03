@@ -8,6 +8,8 @@ dependencies = []
 [project.optional-dependencies]
 # 出图后校验真实像素（强烈建议装：中转站响应的 size 字段会骗人）
 image = ["Pillow>=10.0"]
+# 出图后正脸检测（可选；不装则 review.py 这一项跳过并记 warn，不拦出图）
+face = ["opencv-python>=4.8"]
 # 剪映草稿生成器（也可直接复用 D:/mywork/Tools/jianying/venv 里的现成环境）
 draft = ["pyJianYingDraft", "pymediainfo"]
 # 字幕转台湾正体（video.subtitle_variant=zh-Hant-TW 时才用）；不装则字幕退回简体，不影响出片
