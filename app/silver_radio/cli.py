@@ -40,6 +40,21 @@ def _show(result) -> None:
     print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
 
 
+def _parse_avd(text: str) -> int | None:
+    """平均观看时长：接受 "6:47" 或 "407"（秒），空串返回 None。"""
+    text = (text or "").strip()
+    if not text:
+        return None
+    if ":" in text:
+        parts = text.split(":")
+        if len(parts) == 2 and all(x.isdigit() for x in parts):
+            return int(parts[0]) * 60 + int(parts[1])
+        raise ValueError(f"--avd 格式不对：{text!r}，用 M:SS（如 6:47）或秒数（如 407）")
+    if text.isdigit():
+        return int(text)
+    raise ValueError(f"--avd 格式不对：{text!r}，用 M:SS（如 6:47）或秒数（如 407）")
+
+
 def _mmss(sec: float) -> str:
     sec = max(0.0, float(sec or 0))
     return f"{int(sec // 60):02d}:{int(sec % 60):02d}"
@@ -110,18 +125,21 @@ def _run_stage(stage: str, p: Project, args) -> dict:
     if stage == "shots":
         return shots.run(p, dry_run=args.dry_run, force=args.force)
     if stage == "images":
-        return images.run(p, dry_run=args.dry_run, limit=args.limit)
+        return images.run(p, dry_run=args.dry_run, limit=args.limit,
+                          review=not getattr(args, "no_review", False))
     if stage == "annotate":
         return annotate.run(p, dry_run=args.dry_run, force=args.force)
     if stage == "packaging":
         return packaging.run(p, dry_run=args.dry_run, force=args.force,
                              image=getattr(args, "image", False),
                              mode=getattr(args, "mode", "") or "",
-                             pick=getattr(args, "pick", -1))
+                             pick=getattr(args, "pick", -1),
+                             cover_set=getattr(args, "cover_set", -1))
     if stage == "cover":
         return packaging.generate_cover(
             p, dry_run=args.dry_run, force=args.force,
-            mode=getattr(args, "mode", "") or "", pick=getattr(args, "pick", -1))
+            mode=getattr(args, "mode", "") or "", pick=getattr(args, "pick", -1),
+            cover_set=getattr(args, "cover_set", -1))
     if stage == "draft":
         return draft.run(p, dry_run=args.dry_run, limit=args.limit,
                          name_override=args.name_override or "")
@@ -234,20 +252,50 @@ def build_parser() -> argparse.ArgumentParser:
     # 包装与出图的额外开关（只加在这两个子命令上，不影响别的）
     for name in ("packaging", "cover"):
         parsers[name].add_argument(
-            "--mode", choices=("poster", "scene"), default="",
-            help="poster=整张海报（模型连字一起画，默认）/ scene=纯画面留白")
+            "--mode", choices=("poster", "scene", "composite"), default="",
+            help="poster=整张海报（模型连字一起画，旧模式）/ scene=纯画面留白 "
+                 "/ composite=程序合成（默认：左 853px 人物 + 右 1707px 文字）")
         parsers[name].add_argument(
             "--pick", type=int, default=-1,
             help="选定第 N 条标题（0 起），并写回 packaging.json")
+        parsers[name].add_argument(
+            "--cover-set", type=int, default=-1,
+            help="选定第 N 组封面文案（0 起），并写回 packaging.json")
     parsers["packaging"].add_argument(
         "--image", action="store_true", help="落盘成功后顺带出缩略图（要钱）")
+    parsers["images"].add_argument(
+        "--no-review", action="store_true",
+        help="出图后不跑画面复核（默认会复核：重复构图/跨剧重复/正脸）")
 
     # 上线冻结：标记后 S1 定稿与返工在入口直接拒绝（不靠"记得别碰"）
     pb = sub.add_parser(
         "publish", help="标记已上线/解冻：冻结后不可洗稿与返工")
     pb.add_argument("name", help="工程名（workspace/<name>/）")
     pb.add_argument("--note", default="", help="备注（发在哪个平台、日期）")
+    pb.add_argument("--package", action="store_true",
+                    help="先生成 S7 发布包（publish/），再标记上线")
     pb.add_argument("--undo", action="store_true", help="解冻（解除上线标记）")
+
+    # 第 7 天数据回填：记进 publish/feedback.csv，下一期包装 Prompt 会读它
+    fb = sub.add_parser(
+        "feedback", help="回填第 N 天数据（观看/CTR/平均观看 → publish/feedback.csv）")
+    fb.add_argument("name", help="工程名（workspace/<name>/）")
+    fb.add_argument("--views", type=int, required=True, help="观看次数")
+    fb.add_argument("--impressions", type=int, default=0, help="展示次数")
+    fb.add_argument("--ctr", type=float, default=None, help="点击率 %（如 5.2）")
+    fb.add_argument("--avd", default="", help="平均观看时长，M:SS 或秒数（如 6:47 或 407）")
+    fb.add_argument("--avg-view-pct", type=float, default=None, help="平均观看百分比（如 22）")
+    fb.add_argument("--watch-hours", type=float, default=None, help="观看时长（小时）")
+    fb.add_argument("--new-subs", type=int, default=None, help="新增订阅者")
+    fb.add_argument("--video-id", default="", help="YouTube 视频 ID")
+    fb.add_argument("--publish-date", default="", help="发布日期 YYYY-MM-DD")
+    fb.add_argument("--day", type=int, default=7, help="第几天的数据（默认 7）")
+    fb.add_argument("--note", default="", help="备注")
+
+    # 出图后画面复核：只读，不改任何文件、不重出图
+    rv = sub.add_parser("review", help="出图后画面复核：重复构图/跨剧重复/正脸（只读）")
+    rv.add_argument("name", help="工程名（workspace/<name>/）")
+    rv.add_argument("--no-face", action="store_true", help="跳过正脸检测")
 
     # 去同质化：体检原文↔成稿的连续重合度，列出要返工的段（只读，不改稿）
     dd = sub.add_parser(
@@ -1155,6 +1203,14 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
     if args.cmd == "publish":
+        if getattr(args, "package", False):
+            try:
+                from . import publish as publish_mod
+                res = publish_mod.run(p)
+            except (FileNotFoundError, ValueError, RuntimeError) as exc:
+                print(f"✗ 发布包失败：{exc}")
+                return 1
+            _show(res)
         if args.undo:
             if p.unpublish():
                 print(f"✓ {args.name} 已解冻，可以重跑 S1 或返工了。")
@@ -1167,6 +1223,37 @@ def main(argv: list[str] | None = None) -> int:
         print("  S1 定稿与 rework 返工都会在入口拒绝，要改必须先 publish --undo。")
         print("  下游 S2~S6 不受影响，仍可照常重跑。")
         return 0
+
+    if args.cmd == "feedback":
+        try:
+            from . import publish as publish_mod
+            avd_s = _parse_avd(args.avd)
+            res = publish_mod.record_feedback(
+                p, views=args.views, impressions=args.impressions,
+                ctr_pct=args.ctr, avg_view_duration_s=avd_s,
+                avg_view_pct=args.avg_view_pct, watch_hours=args.watch_hours,
+                new_subs=args.new_subs, video_id=args.video_id,
+                publish_date=args.publish_date, day=args.day, note=args.note)
+        except (FileNotFoundError, ValueError, RuntimeError) as exc:
+            print(f"✗ 回填失败：{exc}")
+            return 1
+        _show(res)
+        print(f"\n✓ 已记进 {p.name}/publish/feedback.csv（第 {args.day} 天）")
+        return 0
+
+    if args.cmd == "review":
+        try:
+            from . import review as review_mod
+            res = review_mod.review_images(p, face_check=not args.no_face)
+        except (FileNotFoundError, ValueError, RuntimeError) as exc:
+            print(f"✗ 复核失败：{exc}")
+            return 1
+        _show(res)
+        for f_ in res["failures"]:
+            print(f"  ✗ {f_['file']}：{f_['detail']}")
+        for w in res["warnings"]:
+            print(f"  ⚠ {w}")
+        return 0 if not res["failures"] else 1
 
     if args.cmd == "status":
         print(p.summary())
