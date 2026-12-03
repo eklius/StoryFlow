@@ -90,6 +90,7 @@ class Project:
         self.raw = self.root / "raw"
         self.draft = self.root / "draft"
         self.content = self.root / "content"
+        self.publish = self.root / "publish"  # S7 发布包（Phase B）
 
     # ---- 路径 ----
     @property
