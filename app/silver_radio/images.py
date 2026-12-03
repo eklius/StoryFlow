@@ -76,7 +76,8 @@ def _real_size(png: Path) -> tuple[int, int] | None:
 
 
 def run(project: Project, *, dry_run: bool = False, limit: int = 0,
-        cancel=None, on_progress=None, on_log=None) -> dict:
+        cancel=None, on_progress=None, on_log=None,
+        review: bool = True) -> dict:
     """S4 出图。
 
     cancel      — 可选 callable，返回 True 时停止提交新请求（上游的停止信号）。
@@ -280,14 +281,52 @@ def run(project: Project, *, dry_run: bool = False, limit: int = 0,
         _log(f"[images] 其中 {len(converted)} 张上游回的不是 PNG（WebP 等），"
              f"已无损转成 PNG 落盘：{shown}{more}")
 
+    # -- Phase B：出图后画面复核（违规的镜删图重出一次） --
+    review_info: dict = {}
+    if review and not dry_run and not cancelled:
+        from . import review as review_mod
+        cfg_review = (cfg.get("image") or {}).get("review") or {}
+        if cfg_review.get("enabled", True):
+            rep = review_mod.review_images(
+                project,
+                max_distance=int(cfg_review.get("ahash_max_distance", 5)),
+                face_check=bool(cfg_review.get("face_check", True)),
+                log=_log)
+            review_info = rep
+            rerendered: list[str] = []
+            seen: set[int] = set()
+            for f_ in rep["failures"]:
+                sid = f_.get("shot_id")
+                if sid is None or sid in seen:
+                    continue
+                seen.add(sid)
+                try:
+                    regenerate_one(project, int(sid))
+                    rerendered.append(project.image_path(int(sid)).name)
+                except Exception as exc:  # 重出失败：进 failed，不死循环
+                    failed.append((project.image_path(int(sid)).name,
+                                   f"复核重出失败：{exc}"))
+            if rerendered:
+                rep2 = review_mod.review_images(
+                    project,
+                    max_distance=int(cfg_review.get("ahash_max_distance", 5)),
+                    face_check=bool(cfg_review.get("face_check", True)),
+                    log=_log)
+                for f_ in rep2["failures"]:
+                    if f_.get("file") in rerendered:
+                        failed.append((f_["file"], f_["detail"]))
+                review_info = rep2
+
     # 按「实际发起过的张数」计费；取消时不会把没跑的算进去
     spent = round((ok + len(failed)) * cfg["cost"]["cny_per_image"], 2)
     project.mark("images", ok=ok, failed=len(failed), sizes=sizes,
-                 spent_cny=spent, cancelled=cancelled, converted=len(converted))
+                 spent_cny=spent, cancelled=cancelled, converted=len(converted),
+                 review_failures=len(review_info.get("failures", [])),
+                 review_warnings=len(review_info.get("warnings", [])))
     return {"total": len(shots), "todo": len(todo), "skipped": skipped,
             "ok": ok, "failed": len(failed), "errors": failed,
             "real_sizes": sizes, "spent_cny": spent, "cancelled": cancelled,
-            "converted": len(converted)}
+            "converted": len(converted), "review": review_info}
 
 
 def regenerate_one(project: Project, idx: int) -> dict:

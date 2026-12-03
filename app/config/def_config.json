@@ -54,6 +54,12 @@
     "_concurrency说明": "同时发几张出图请求，默认 10，可在 GUI 的 S4 出图页直接手改（改完即写 user_config.json）。代码夹在 1~16（images.MAX_CONCURRENCY），防手滑打满站点限流。按本值分批提交，点「停止」最多跑完当前这一批。",
     "timeout_s": 300,
     "max_retries": 3,
+    "review": {
+      "enabled": true,
+      "ahash_max_distance": 5,
+      "face_check": true,
+      "_说明": "S4 出图后画面复核（Phase B）。哈希只用 Pillow（aHash，64 位里距离 ≤5 算重复）；正脸检测只用 OpenCV（可选依赖 face，没装就跳过并记 warn）。enabled=false 或 images --no-review 可关。"
+    },
     "style_prefix": "Kodak Portra 400 35mm film still, warm nostalgic analog color grading, fine organic film grain, soft halation around highlights, gentle vignette, period-authentic Chinese everyday life, natural available light, cinematic wide 16:9 composition, documentary realism, extremely detailed, no text, no caption, no watermark, no logo, no collage, no split screen. Scene: ",
     "style_suffix": ". Single continuous cinematic frame, shallow depth of field, muted warm highlights, rich shadow detail.",
     "_风格前后缀说明": "【2026-11-12 停用】分镜 Prompt 已换回用户规划原版：dalle_prompt 由 LLM 自带一字不差的强制后缀，本地不再拼接 style_prefix/style_suffix，否则会盖掉规划要求的「末尾」。两个键仅保留兼容旧配置，当前不参与分镜出图；final_prompt 直接等于 dalle_prompt。",
@@ -920,7 +926,7 @@
     "title_min": 18,
     "title_max": 28,
     "cover_main_min": 6,
-    "cover_main_max": 8,
+    "cover_main_max": 9,
     "text_variant": "zh-Hant-TW",
     "style_suffix": "a restrained Chinese realist documentary photograph, natural soft daylight, muted warm palette with natural skin tones, shallow depth of field, quiet and unsentimental mood, photorealistic 2K resolution.",
     "hook_min": 40,
@@ -932,13 +938,18 @@
     "chapters_pending": "[此處填秒數]",
     "_chapters_说明": "秒数一律由程序从 voice.srt 的 cue 上取（模型只给章节名 + anchor 锚点句），所以这里没有「每章多少秒」的配置。chapters_min / chapters_max 是条数范围（YouTube 至少要 3 条、第一条必须是 00:00、相邻章节至少相隔 10 秒）；chapters_header / chapters_pending 决定发布文案那两行长什么样。",
     "image": {
-      "_说明": "缩略图出图参数。size 走 image.* 之外单独一份：4k 档要求 >= 2048，16:9 的 2560x1440 刚好。mode = poster（模型连字一起画，默认） / scene（纯画面留白，改人工叠字时用）。",
+      "_说明": "缩略图出图参数。size 走 image.* 之外单独一份：4k 档要求 >= 2048，16:9 的 2560x1440 刚好。mode = composite（程序合成，默认：左 853px 人物 + 右 1707px 文字） / poster（模型连字一起画，旧模式） / scene（纯画面留白，改人工叠字时用）。",
       "size": "2560x1440",
       "quality": "high",
-      "mode": "poster"
+      "mode": "composite"
     },
     "cover_layout": "33/67",
     "_cover_layout说明": "缩略图左右比例。50/50 = 画面左半、字右半；33/67 = 画面左 1/3、文字右 2/3、三行字放大加粗（老花眼更清楚，2026-11-27 起设为默认）。不是像素裁切，是写进提示词的英文描述，改完要重拼 poster_prompt（跑一次 check 或 content --force）才看得到。",
+    "cover_bg": "#54687A",
+    "cover_main_bg": "#B03A2E",
+    "cover_font_path": "",
+    "_cover_font_path说明": "程序合成封面的字体路径。留空走自动解析：显式配置 > Windows 微软正黑体 msjh.ttc / 微软雅黑 msyh.ttc > Linux Noto Serif CJK Bold。找不到能画繁体中文的粗体字体时合成直接报错，不回落默认字体（默认字体画不出中文）。",
+    "_cover_bg说明": "程序合成封面右 1707px 文字区的实色背景；cover_main_bg 是底行大标题的红底块。冷灰蓝是 2026-11-30 人工验证过的银发赛道配色。",
     "_style_suffix说明": "【2026-11-30 废弃，程序不再读取】缩略图风格串曾写在这里、由频道统一定；现在封面与正片共用剧级 style.json 那一句（packaging._cover_style_suffix）。改它没有任何效果。"
   },
   "shots": {
