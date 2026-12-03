@@ -23,9 +23,10 @@ raw/              模型返回原文（先落盘再校验，校验失败也不�
 images/001.png…   S4 出图，2560×1440
 edit_plan.json    S6 的剪辑计划，草稿生成器的唯一输入
 draft/            草稿生成日志（export.log）
-packaging.json    包装定稿：标题候选 + picked + 缩略图三行字 + 发布文案
-cover.png         缩略图
+packaging.json    包装定稿：标题候选 + picked + 缩略图三行字 × 2–3 组 + 发布文案
+cover.png         缩略图（默认 composite 程序合成；poster 旧模式 / scene 纯画面见 packaging.json）
 content/          发布成品：发布文案.txt + 缩略图.png（只放这两个）
+publish/          S7 发布包：发布文案.txt（含三句声明）+ 缩略图.png + checklist.json/md + feedback.csv
 state.json        各阶段状态（五态），断点续跑靠它
 style.json        剧级画面风格档：风格串 + 地点年代 + 光比 + 人物锚点（S3 与封面共用）
 user_config.json  剧级配置（只写覆盖项：brand / shots.profile / 本剧与默认不同的键）
@@ -41,6 +42,7 @@ user_config.json  剧级配置（只写覆盖项：brand / shots.profile / 本�
 | S3 分镜 | `prompts/02_shots.md` | `raw/02_shots.json` | `shots.json` |
 | S5 标注（新剧不用） | `prompts/03_annotate.md` | `raw/03_annotate.json` | 内嵌进 `shots.json` |
 | 包装 | `prompts/04_packaging.md` | `raw/04_packaging.json` | `packaging.json` |
+| S7 发布包 | （无 LLM Prompt，程序生成） | — | `publish/checklist.json`（+ `feedback.csv` 回填） |
 
 `check` 的第一步就是把原文写进 `raw/`，然后才校验；所以「校验不过」不会丢掉模型输出。
 
@@ -78,13 +80,26 @@ S3 之前必须有。由 agent 读完 `script.txt` 提出，人在确认页点�
   "annotate":  {"status": "done", "count": 59, "source": "director", "climax_ids": []},
   "images":    {"status": "done", "ok": 59, "failed": 0, "spent_cny": 0.59},
   "draft":     {"status": "done", "draft_name": "...", "segments": 557, "net_s": 3274.5},
-  "packaging": {"status": "done", "main": "...", "picked": 2}
+  "packaging": {"status": "done", "main": "...", "picked": 2},
+  "publish": {"status": "done", "checks_passed": 7}
 }
 ```
 
 `status` 只有五种：`pending` / `in_progress` / `done` / `failed` / `waiting_user_pick`。**只写 `status`**，不并存 `done` 布尔——没有 GUI，读者只有 `silver_radio` 自己，双写迟早漂移。认不出的记录（旧格式）一律当 `pending`。
 
 `pending` 不一定是「没跑过」，也可能是「跑过但下游失效了」——例如配音时长变了，`shots` / `draft` 会被退回 `pending`，`reason` 里写着原因。
+
+## feedback.csv（第 7 天数据回填表）
+
+`workspace/<剧>/publish/feedback.csv`，表头：
+`drama, video_id, publish_date, day, views, impressions, ctr_pct,
+avg_view_duration_s, avg_view_pct, watch_hours, new_subs, note, recorded_at`。
+
+记数：`run.bat publish <剧> --feedback --views 250 --ctr 5.2 --avd 6:47`
+（`--avd` 接受 `M:SS` 或秒数；默认记第 7 天，`--day` 可改）。
+只追加、不改旧行；同一天重复记以 `recorded_at` 最新那行为准。
+下一期包装 Prompt 的「往期真实数据」一段读各剧最新一行第 7 天数据；
+没有回填过的剧写明没有数据，不编数。
 
 ## edit_plan.json
 
