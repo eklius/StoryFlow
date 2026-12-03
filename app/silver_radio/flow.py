@@ -82,12 +82,8 @@ def _run_one(project, stage: str, *, limit: int = 0, dry_run: bool = False):
         from . import packaging
         return packaging.run(project, dry_run=dry_run)
     if stage == "publish":
-        try:
-            from . import publish
-        except ImportError as exc:                # P1-1 还没做
-            raise RuntimeError(
-                "publish 阶段还没实现（P1-1）。现在先手动出发布包，"
-                "或者用 --stop-before publish 跑到草稿就停") from exc
+        # Phase B 起 publish 模块已实现：生成 S7 发布包（publish/）+ 校验清单。
+        from . import publish
         return publish.run(project, dry_run=dry_run)
     raise ValueError(stage)
 
@@ -109,7 +105,7 @@ def _prep_prompt(project, stage: str):
 
 
 def _has_publish() -> bool:
-    """`publish` 模块是否已实现（P1-1）。没实现就安静跳过，不算失败。"""
+    """publish 模块是否已实现（Phase B 起已实现；留作安全兜底，模块缺失时跳过该阶段）。"""
     try:
         from . import publish  # noqa: F401
         return True
@@ -139,7 +135,7 @@ def run(project, *, start: str = "", stop_before: str = "", dry_run: bool = Fals
 
     for stage in order:
         if stage == "publish" and not _has_publish():
-            log("[skip] publish（P1-1 还没实现，先到草稿为止）")
+            log("[skip] publish（publish 模块缺失，先到草稿为止）")
             skipped.append(stage)
             continue
         status = project.stage_status(stage)
