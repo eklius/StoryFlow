@@ -89,7 +89,7 @@ run.bat flow 11_十年账 --stop-before images   # 跑到分镜为止
 | S6 草稿 | `draft` | `edit_plan.json` + 剪映草稿 | 约 10 秒，不花钱 |
 | 包装 | `prompt/check packaging` → `content` | `content/发布文案.txt`、`缩略图.png` | 标题 + 三行字 + 章节时间轴 |
 
-辅助命令：`flow`（按序推进）、`style`（风格档）、`status`、`config`、`risk`、`oral`、`dedup`、`rename`、`rework`、`publish`（上线标记 + 冻结，不是发布包）、`retime`、`srt`、`parts`、`clean`、`sample`、`loudnorm`、`sweep`、`chapters`、`cover`。逐条见 skill 的 `references/stages.md`。
+辅助命令：`flow`（按序推进）、`style`（风格档）、`status`、`config`、`risk`、`oral`、`dedup`、`rename`、`rework`、`publish`（S7 发布包（publish/）+ 上线冻结标记）、`retime`、`srt`、`parts`、`clean`、`sample`、`loudnorm`、`sweep`、`chapters`、`cover`。逐条见 skill 的 `references/stages.md`。
 
 ## 几条不能碰的约束
 
